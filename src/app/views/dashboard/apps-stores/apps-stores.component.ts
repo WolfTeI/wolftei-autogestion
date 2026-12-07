@@ -1,4 +1,4 @@
-import { Component, inject, OnInit, OnDestroy, signal, computed } from '@angular/core';
+import { Component, inject, NgZone, OnInit, OnDestroy, signal, computed } from '@angular/core';
 import { CommonModule, CurrencyPipe } from '@angular/common';
 import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
@@ -7,18 +7,24 @@ import { MatChipsModule } from '@angular/material/chips';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { Subscription } from 'rxjs';
 
 import {
   AppsStoresService,
   AppStoreItem,
+  ExtensionBridgeInfo,
   PlataformaApp,
+  StoreMetadataPayload,
 } from '../../../service/apps-stores.service';
 import {
   RegistrarAppDialogComponent,
   RegistrarAppDialogData,
 } from './registrar-app-dialog/registrar-app-dialog.component';
+import {
+  DetalleMetricasDialogComponent,
+  DetalleMetricasDialogData,
+} from './detalle-metricas-dialog/detalle-metricas-dialog.component';
 
 @Component({
   selector: 'app-apps-stores',
@@ -42,12 +48,19 @@ export class AppsStoresComponent implements OnInit, OnDestroy {
   private appsStoresService = inject(AppsStoresService);
   private snackBar = inject(MatSnackBar);
   private dialog = inject(MatDialog);
+  private ngZone = inject(NgZone);
 
   private sub?: Subscription;
+  private unlistenExtension?: () => void;
+  private dialogAbiertoRef?: MatDialogRef<RegistrarAppDialogComponent>;
+  private escuchaActiva = false;
 
   cargando = signal<boolean>(true);
   apps = signal<AppStoreItem[]>([]);
   filtroPlataforma = signal<'todas' | PlataformaApp>('todas');
+  bridgeInfo = signal<ExtensionBridgeInfo | null>(null);
+  mostrarEmparejar = signal<boolean>(false);
+  mostrarTokenBridge = signal<boolean>(false);
 
   // ── Métricas Computadas ──
   appsFiltradas = computed(() => {
@@ -87,20 +100,70 @@ export class AppsStoresComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.iniciarEscucha();
+    this.iniciarEscuchaExtension();
+    this.cargarPuenteExtension();
+  }
+
+  async cargarPuenteExtension(): Promise<void> {
+    const info = await this.appsStoresService.getExtensionBridgeInfo();
+    this.bridgeInfo.set(info);
+  }
+
+  async copiarTokenBridge(): Promise<void> {
+    const token = this.bridgeInfo()?.token;
+    if (!token) return;
+    await navigator.clipboard.writeText(token);
+    this.snackBar.open('🔑 Token de emparejamiento copiado. Pegalo una sola vez en Chrome.', '', {
+      duration: 3500,
+    });
+  }
+
+  async regenerarTokenBridge(): Promise<void> {
+    const nuevo = await this.appsStoresService.regenerateExtensionToken();
+    if (nuevo) {
+      const actual = this.bridgeInfo();
+      if (actual) {
+        this.bridgeInfo.set({ ...actual, token: nuevo });
+      }
+      this.snackBar.open('Token rotado. Recordá actualizarlo en la extensión de Chrome.', 'Cerrar', {
+        duration: 4000,
+      });
+    }
   }
 
   ngOnDestroy(): void {
     this.sub?.unsubscribe();
+    this.unlistenExtension?.();
+  }
+
+  async iniciarEscuchaExtension(): Promise<void> {
+    this.unlistenExtension = await this.appsStoresService.listenExtensionPayload((payload) => {
+      this.ngZone.run(() => {
+        if (this.dialogAbiertoRef) return;
+
+        // Buscamos por Package/Store ID (incluso dentro de urlTienda) o por nombre + plataforma
+        const existente = this.appsStoresService.buscarAppExistente(this.apps(), payload);
+
+        if (existente) {
+          this.editarApp(existente, payload);
+        } else {
+          this.abrirRegistrarApp(payload);
+        }
+      });
+    });
   }
 
   iniciarEscucha(): void {
+    this.sub?.unsubscribe();
     this.cargando.set(true);
     this.sub = this.appsStoresService.listenApps().subscribe({
       next: (items) => {
+        this.escuchaActiva = true;
         this.apps.set(items);
         this.cargando.set(false);
       },
       error: (err) => {
+        this.escuchaActiva = false;
         console.error('Error al escuchar aplicaciones:', err);
         this.cargando.set(false);
       },
@@ -111,16 +174,46 @@ export class AppsStoresComponent implements OnInit, OnDestroy {
     this.filtroPlataforma.set(plataforma);
   }
 
-  abrirRegistrarApp(): void {
-    this.dialog.open(RegistrarAppDialogComponent, {
-      width: '640px',
+  abrirRegistrarApp(prefill?: StoreMetadataPayload): void {
+    const catalogoApps = this.apps();
+    this.dialogAbiertoRef = this.dialog.open(RegistrarAppDialogComponent, {
+      width: '780px',
+      maxWidth: '94vw',
+      data: { ...(prefill ? { prefill } : {}), catalogoApps } as RegistrarAppDialogData,
+    });
+    this.dialogAbiertoRef.afterClosed().subscribe((guardado) => {
+      this.dialogAbiertoRef = undefined;
+      if (guardado && !this.escuchaActiva) {
+        this.iniciarEscucha();
+      }
     });
   }
 
-  editarApp(app: AppStoreItem): void {
-    this.dialog.open(RegistrarAppDialogComponent, {
-      width: '640px',
-      data: { app } as RegistrarAppDialogData,
+  editarApp(app: AppStoreItem, prefill?: StoreMetadataPayload): void {
+    const catalogoApps = this.apps();
+    this.dialogAbiertoRef = this.dialog.open(RegistrarAppDialogComponent, {
+      width: '780px',
+      maxWidth: '94vw',
+      data: { app, ...(prefill ? { prefill } : {}), catalogoApps } as RegistrarAppDialogData,
+    });
+    this.dialogAbiertoRef.afterClosed().subscribe((guardado) => {
+      this.dialogAbiertoRef = undefined;
+      if (guardado && !this.escuchaActiva) {
+        this.iniciarEscucha();
+      }
+    });
+  }
+
+  verDetalleMetricas(app: AppStoreItem): void {
+    const ref = this.dialog.open(DetalleMetricasDialogComponent, {
+      width: '860px',
+      maxWidth: '95vw',
+      data: { app } as DetalleMetricasDialogData,
+    });
+    ref.afterClosed().subscribe((accion) => {
+      if (accion === 'editar') {
+        this.editarApp(app);
+      }
     });
   }
 
@@ -140,12 +233,39 @@ export class AppsStoresComponent implements OnInit, OnDestroy {
     });
   }
 
-  abrirEnlaceTienda(url?: string): void {
+  /**
+   * Abre la ficha pública de la tienda en el navegador externo validando protocolo seguro (http/https).
+   * Usa `@tauri-apps/plugin-opener` en escritorio y `window.open` como respaldo en navegador web.
+   */
+  async abrirEnlaceTienda(url?: string): Promise<void> {
     if (!url) {
-      this.snackBar.open('Esta app no tiene una URL pública de tienda configurada aún.', 'Cerrar', { duration: 3000 });
+      this.snackBar.open('Esta app no tiene una URL pública de tienda configurada aún.', 'Cerrar', {
+        duration: 3000,
+      });
       return;
     }
-    window.open(url, '_blank');
+
+    let urlSegura: string;
+    try {
+      const parsed = new URL(url.trim());
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+        this.snackBar.open('La URL de tienda debe comenzar con https:// o http://.', 'Cerrar', {
+          duration: 3000,
+        });
+        return;
+      }
+      urlSegura = parsed.toString();
+    } catch {
+      this.snackBar.open('La URL de tienda configurada no es válida.', 'Cerrar', { duration: 3000 });
+      return;
+    }
+
+    try {
+      const { openUrl } = await import('@tauri-apps/plugin-opener');
+      await openUrl(urlSegura);
+    } catch {
+      window.open(urlSegura, '_blank', 'noopener,noreferrer');
+    }
   }
 
   getPlataformaInfo(plataforma: PlataformaApp): { label: string; icon: string; cssClass: string } {

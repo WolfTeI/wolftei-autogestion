@@ -34,7 +34,7 @@ export function generarArchivoICS(eventos: HitoCalendario[], nombreColeccion: st
   for (const ev of eventos) {
     if (!ev.fecha) continue;
     const dt = toICalDate(ev.fecha);
-    const uid = `wolftei_${dt}_${Math.random().toString(36).substring(2, 9)}@wolftei.com.ar`;
+    const uid = `wolftei_${dt}_${crypto.randomUUID()}@wolftei.com.ar`;
 
     ics.push(
       'BEGIN:VEVENT',

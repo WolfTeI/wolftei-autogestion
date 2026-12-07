@@ -80,9 +80,10 @@ service cloud.firestore {
       allow update: if false;
     }
 
-    // 9. Configuración General del Sitio (Settings)
+    // 9. Configuración General del Sitio y Datos Fiscales (Settings)
     match /settings/{settingId} {
-      allow read: if true;
+      // Solo 'global' (promociones web) es público; 'fiscal' (CUIT/CBU) requiere autenticación
+      allow read: if settingId == 'global' || request.auth != null;
       allow write: if request.auth != null;
     }
 
@@ -90,6 +91,26 @@ service cloud.firestore {
     match /usuarios/{userId} {
       allow read: if request.auth != null;
       allow write: if false; // Solo administradores desde Firebase Console
+    }
+
+    // 11. Catálogo y Métricas de Apps en Tiendas (Play Store / Microsoft Store)
+    match /apps_stores/{appId} {
+      allow read, write: if request.auth != null;
+    }
+
+    // 12. Gastos e Inversiones Operativas (Finanzas / Balance P&L)
+    match /expenses/{expenseId} {
+      allow read, write: if request.auth != null;
+    }
+
+    // 13. Agenda Interna y Eventos Propios del Calendario WolfTeI
+    match /calendar_events/{eventId} {
+      allow read, write: if request.auth != null;
+    }
+
+    // 14. Caché de Feriados Oficiales por Año (Resiliencia Offline)
+    match /calendar_holidays/{yearId} {
+      allow read, write: if request.auth != null;
     }
   }
 }

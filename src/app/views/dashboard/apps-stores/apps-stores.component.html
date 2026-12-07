@@ -11,16 +11,63 @@
     </div>
 
     <div class="header-actions">
+      @if (bridgeInfo(); as bridge) {
+        <button
+          mat-stroked-button
+          color="accent"
+          (click)="mostrarEmparejar.set(!mostrarEmparejar())"
+          matTooltip="Emparejamiento global con la extensión WolfTeI Store Scraper en Chrome"
+        >
+          <mat-icon>vpn_key</mat-icon>
+          Emparejar Extensión ({{ bridge.active ? ':' + bridge.port : 'Inactivo' }})
+        </button>
+      }
       <button mat-stroked-button color="primary" (click)="exportarCSV()" matTooltip="Exportar reporte de aplicaciones a CSV">
         <mat-icon>file_download</mat-icon>
         Exportar Reporte CSV
       </button>
       <button mat-flat-button color="primary" (click)="abrirRegistrarApp()">
         <mat-icon>add</mat-icon>
-        + Registrar App
+        Registrar App
       </button>
     </div>
   </div>
+
+  @if (mostrarEmparejar() && bridgeInfo(); as bridge) {
+    <div class="global-pairing-bar">
+      <div class="pairing-info">
+        <mat-icon>extension</mat-icon>
+        <div>
+          <strong>Emparejamiento Global con Chrome (vale para todas tus apps):</strong>
+          <div class="pairing-meta-line">
+            <span>Puerto local: <code>127.0.0.1:{{ bridge.port }}</code></span>
+            <span>
+              Token:
+              <code>{{ mostrarTokenBridge() ? bridge.token : '••••••••••••••••••••••••••••••••' }}</code>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pairing-actions">
+        <button
+          mat-icon-button
+          (click)="mostrarTokenBridge.set(!mostrarTokenBridge())"
+          matTooltip="Mostrar u ocultar token"
+        >
+          <mat-icon>{{ mostrarTokenBridge() ? 'visibility_off' : 'visibility' }}</mat-icon>
+        </button>
+        <button mat-flat-button color="accent" (click)="copiarTokenBridge()">
+          <mat-icon>content_copy</mat-icon>
+          Copiar Token
+        </button>
+        <button mat-button color="warn" (click)="regenerarTokenBridge()">
+          <mat-icon>refresh</mat-icon>
+          Rotar
+        </button>
+      </div>
+    </div>
+  }
 
   @if (cargando()) {
     <div class="loading-state">
@@ -111,7 +158,7 @@
       @if (appsFiltradas().length === 0) {
         <div class="empty-box">
           <mat-icon>storefront</mat-icon>
-          <span>No hay aplicaciones registradas en este filtro. Hacé clic en <strong>+ Registrar App</strong> para añadir tus apps de Android o Windows.</span>
+          <span>No hay aplicaciones registradas en este filtro. Hacé clic en <strong>Registrar App</strong> para añadir tus apps de Android o Windows.</span>
         </div>
       } @else {
         <div class="apps-grid">
@@ -121,7 +168,11 @@
               <!-- Header de la Card -->
               <div class="card-top">
                 <div class="app-avatar-wrap">
-                  <mat-icon class="platform-icon">{{ info.icon }}</mat-icon>
+                  @if (app.iconoUrl) {
+                    <img [src]="app.iconoUrl" [alt]="app.nombre" class="app-icon-img" />
+                  } @else {
+                    <mat-icon class="platform-icon">{{ info.icon }}</mat-icon>
+                  }
                 </div>
                 <div class="app-main-data">
                   <div class="name-row">
@@ -174,6 +225,17 @@
                 </div>
 
                 <div class="card-actions">
+                  <button
+                    mat-stroked-button
+                    color="accent"
+                    class="btn-sm"
+                    [class.btn-synced]="!!app.metricasDetalladas"
+                    (click)="verDetalleMetricas(app)"
+                    [matTooltip]="app.metricasDetalladas ? 'Ver métricas detalladas sincronizadas' : 'Ver métricas detalladas por plataforma'"
+                  >
+                    <mat-icon>analytics</mat-icon>
+                    Métricas
+                  </button>
                   @if (app.urlTienda) {
                     <button
                       mat-stroked-button

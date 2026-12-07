@@ -1,31 +1,121 @@
 <div class="app-dialog-container">
   <div class="dialog-header">
     <div class="header-icon">
-      <mat-icon>{{ esEdicion ? 'edit_note' : 'add_to_home_screen' }}</mat-icon>
+      @if (form.get('iconoUrl')?.value) {
+        <img [src]="form.get('iconoUrl')?.value" alt="Icono App" class="header-app-logo" />
+      } @else {
+        <mat-icon>{{ esEdicion ? 'edit_note' : 'add_to_home_screen' }}</mat-icon>
+      }
     </div>
-    <div>
+    <div class="header-titles">
       <h2 mat-dialog-title>{{ esEdicion ? 'Editar Métricas de App' : 'Registrar App en Tienda' }}</h2>
       <p class="dialog-subtitle">
-        {{ esEdicion ? 'Actualizá descargas, reseñas y recaudación de la tienda' : 'Sumá una app de Play Store o Microsoft Store al panel de control' }}
+        {{
+          esEdicion
+            ? 'Actualizá descargas, reseñas y recaudación desde el link o la extensión'
+            : 'Pegá el link de la tienda para importar datos públicos y completá métricas con la extensión'
+        }}
       </p>
     </div>
   </div>
 
   <form [formGroup]="form" (ngSubmit)="guardar()">
     <mat-dialog-content class="dialog-content">
-      
-      <!-- Fila 1: Nombre y Plataforma -->
-      <div class="form-row">
-        <mat-form-field appearance="outline" class="col-7">
+      <!-- ── Bloque 0: Importación Inteligente (Link + Extensión Chrome) ── -->
+      <div class="import-panel">
+        <div class="import-link-row">
+          <mat-form-field appearance="outline" class="url-field" subscriptSizing="dynamic">
+            <mat-label>URL Ficha en Tienda (Play Store / Microsoft Store)</mat-label>
+            <input
+              matInput
+              formControlName="urlTienda"
+              placeholder="https://play.google.com/store/apps/details?id=... o https://apps.microsoft.com/detail/..."
+              (keydown.enter)="$event.preventDefault(); importarDesdeLink()"
+            />
+            <mat-icon matPrefix>link</mat-icon>
+          </mat-form-field>
+
+          <button
+            mat-flat-button
+            color="accent"
+            type="button"
+            class="btn-import-link"
+            (click)="importarDesdeLink()"
+            [disabled]="importandoLink()"
+          >
+            @if (importandoLink()) {
+              <mat-spinner diameter="18" class="btn-spinner"></mat-spinner>
+            } @else {
+              <mat-icon>cloud_download</mat-icon>
+            }
+            Importar Link
+          </button>
+        </div>
+
+        <div class="extension-bar">
+          <div class="ext-status">
+            <mat-icon class="ext-icon">extension</mat-icon>
+            <span>
+              <strong>Extensión Chrome:</strong>
+              Completá MAU, MRR y métricas por sección directo desde Play Console / Partner Center.
+              @if (metricasDetalladas(); as detalle) {
+                <span style="color: #6ee7b7; font-weight: 600;">
+                  · {{ detalle.seccionesCapturadas.length }} secc. JSON ({{ detalle.esquema === 'microsoft_store' ? 'MS' : 'Play' }})
+                </span>
+              }
+            </span>
+          </div>
+
+          <div class="ext-actions">
+            <button
+              mat-stroked-button
+              type="button"
+              class="btn-ext-sm"
+              (click)="pegarDesdeExtension()"
+              matTooltip="Pega el JSON copiado desde la extensión WolfTeI en Chrome"
+            >
+              <mat-icon>content_paste_go</mat-icon>
+              Pegar JSON
+            </button>
+          </div>
+        </div>
+
+        @if (mostrarPegadoManual()) {
+          <div class="manual-paste-box">
+            <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+              <mat-label>Pegá acá el JSON copiado de la extensión de Chrome</mat-label>
+              <textarea
+                matInput
+                [(ngModel)]="jsonManual"
+                [ngModelOptions]="{ standalone: true }"
+                rows="3"
+                placeholder='{"nombre":"...","descargasTotales":1250,...}'
+              ></textarea>
+            </mat-form-field>
+            <div class="manual-paste-actions">
+              <button mat-button type="button" (click)="mostrarPegadoManual.set(false)">Cerrar</button>
+              <button mat-flat-button color="primary" type="button" (click)="aplicarJsonManual()">
+                Aplicar Datos
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+
+      <!-- ── Bloque 1: Identidad y Plataforma ── -->
+      <div class="grid-row grid-main-identity">
+        <mat-form-field appearance="outline">
           <mat-label>Nombre de la Aplicación</mat-label>
           <input matInput formControlName="nombre" placeholder="Ej: BHPH Collector Mobile" />
           <mat-icon matPrefix>phone_android</mat-icon>
           @if (form.get('nombre')?.hasError('required') && form.get('nombre')?.touched) {
             <mat-error>El nombre es obligatorio</mat-error>
+          } @else if (form.get('nombre')?.hasError('maxlength')) {
+            <mat-error>Máximo 160 caracteres (acortá el subtítulo)</mat-error>
           }
         </mat-form-field>
 
-        <mat-form-field appearance="outline" class="col-5">
+        <mat-form-field appearance="outline">
           <mat-label>Tienda / Plataforma</mat-label>
           <mat-select formControlName="plataforma">
             @for (p of plataformas; track p.value) {
@@ -38,44 +128,24 @@
         </mat-form-field>
       </div>
 
-      <!-- Fila 2: Identificador y URL -->
-      <div class="form-row">
-        <mat-form-field appearance="outline" class="col-5">
+      <!-- ── Bloque 2: Identificador, Versión y Estado ── -->
+      <div class="grid-row grid-3">
+        <mat-form-field appearance="outline">
           <mat-label>Package ID / App ID</mat-label>
           <input matInput formControlName="paqueteId" placeholder="com.wolftei.app" />
           <mat-icon matPrefix>code</mat-icon>
         </mat-form-field>
 
-        <mat-form-field appearance="outline" class="col-4">
-          <mat-label>URL Ficha en Tienda</mat-label>
-          <input matInput formControlName="urlTienda" placeholder="https://play.google.com/..." />
-          <mat-icon matPrefix>link</mat-icon>
-        </mat-form-field>
-
-        <mat-form-field appearance="outline" class="col-3">
+        <mat-form-field appearance="outline">
           <mat-label>Versión</mat-label>
-          <input matInput formControlName="version" placeholder="1.2.0" />
-        </mat-form-field>
-      </div>
-
-      <!-- Fila 3: Modelo y Estado -->
-      <div class="form-row">
-        <mat-form-field appearance="outline" class="col-4">
-          <mat-label>Monetización</mat-label>
-          <mat-select formControlName="modeloMonetizacion">
-            @for (m of modelosMonetizacion; track m.value) {
-              <mat-option [value]="m.value">{{ m.label }}</mat-option>
-            }
-          </mat-select>
+          <input matInput formControlName="version" placeholder="1.0.0" />
+          <mat-icon matPrefix>sell</mat-icon>
+          @if (form.get('version')?.hasError('required')) {
+            <mat-error>Indicá una versión</mat-error>
+          }
         </mat-form-field>
 
-        <mat-form-field appearance="outline" class="col-4">
-          <mat-label>Precio de Venta</mat-label>
-          <input matInput type="number" formControlName="precio" min="0" step="0.5" />
-          <mat-icon matPrefix>attach_money</mat-icon>
-        </mat-form-field>
-
-        <mat-form-field appearance="outline" class="col-4">
+        <mat-form-field appearance="outline">
           <mat-label>Estado en Tienda</mat-label>
           <mat-select formControlName="estado">
             @for (est of estados; track est.value) {
@@ -85,46 +155,73 @@
         </mat-form-field>
       </div>
 
-      <!-- Fila 4: Métricas Operativas (Descargas y Rating) -->
-      <div class="section-divider">
-        <span>Métricas Oficiales de Rendimiento (Consola de Desarrollador)</span>
+      <!-- ── Bloque 3: Monetización y Precio ── -->
+      <div class="grid-row grid-3">
+        <mat-form-field appearance="outline">
+          <mat-label>Monetización</mat-label>
+          <mat-select formControlName="modeloMonetizacion">
+            @for (m of modelosMonetizacion; track m.value) {
+              <mat-option [value]="m.value">{{ m.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Precio de Venta</mat-label>
+          <input matInput type="number" formControlName="precio" min="0" step="0.5" />
+          <mat-icon matPrefix>attach_money</mat-icon>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Moneda Precio</mat-label>
+          <mat-select formControlName="currency">
+            <mat-option value="USD">Dólares (USD)</mat-option>
+            <mat-option value="ARS">Pesos (ARS)</mat-option>
+          </mat-select>
+        </mat-form-field>
       </div>
 
-      <div class="form-row">
-        <mat-form-field appearance="outline" class="col-3">
+      <!-- ── Bloque 4: Métricas Operativas ── -->
+      <div class="section-divider">
+        <span>Métricas de Rendimiento (Consola de Desarrollador / Extensión)</span>
+      </div>
+
+      <div class="grid-row grid-2">
+        <mat-form-field appearance="outline">
           <mat-label>Descargas Totales</mat-label>
           <input matInput type="number" formControlName="descargasTotales" min="0" />
           <mat-icon matPrefix>download</mat-icon>
         </mat-form-field>
 
-        <mat-form-field appearance="outline" class="col-3">
-          <mat-label>Usuarios Activos (MAU)</mat-label>
+        <mat-form-field appearance="outline">
+          <mat-label>Usuarios Activos Mensuales (MAU)</mat-label>
           <input matInput type="number" formControlName="usuariosActivosMes" min="0" />
           <mat-icon matPrefix>people</mat-icon>
         </mat-form-field>
+      </div>
 
-        <mat-form-field appearance="outline" class="col-3">
+      <div class="grid-row grid-2">
+        <mat-form-field appearance="outline">
           <mat-label>Rating Promedio (1 a 5)</mat-label>
           <input matInput type="number" formControlName="calificacionPromedio" min="0" max="5" step="0.1" />
           <mat-icon matPrefix>star</mat-icon>
         </mat-form-field>
 
-        <mat-form-field appearance="outline" class="col-3">
+        <mat-form-field appearance="outline">
           <mat-label>Total Reseñas</mat-label>
           <input matInput type="number" formControlName="totalResenas" min="0" />
           <mat-icon matPrefix>rate_review</mat-icon>
         </mat-form-field>
       </div>
 
-      <!-- Fila 5: Ingresos Mensuales Estimados (MRR) -->
-      <div class="form-row">
-        <mat-form-field appearance="outline" class="col-6">
-          <mat-label>Recaudación Mensual Estimada (MRR Tienda)</mat-label>
+      <div class="grid-row grid-3">
+        <mat-form-field appearance="outline">
+          <mat-label>Recaudación Mensual (MRR)</mat-label>
           <input matInput type="number" formControlName="ingresoMensualEstimado" min="0" step="1" />
           <mat-icon matPrefix>trending_up</mat-icon>
         </mat-form-field>
 
-        <mat-form-field appearance="outline" class="col-3">
+        <mat-form-field appearance="outline">
           <mat-label>Moneda Ingreso</mat-label>
           <mat-select formControlName="monedaIngreso">
             <mat-option value="USD">Dólares (USD)</mat-option>
@@ -132,25 +229,24 @@
           </mat-select>
         </mat-form-field>
 
-        <mat-form-field appearance="outline" class="col-3">
+        <mat-form-field appearance="outline">
           <mat-label>Lanzamiento</mat-label>
           <input matInput type="date" formControlName="fechaLanzamiento" />
         </mat-form-field>
       </div>
 
-      <!-- Fila 6: Notas Estratégicas y Visión de Negocio -->
-      <div class="form-row">
-        <mat-form-field appearance="outline" class="col-12">
-          <mat-label>Notas Estratégicas / Objetivos de WolfTeI para esta App</mat-label>
+      <!-- ── Bloque 5: Notas Estratégicas ── -->
+      <div class="grid-row grid-1">
+        <mat-form-field appearance="outline">
+          <mat-label>Notas Estratégicas / Objetivos de WolfTeI</mat-label>
           <textarea
             matInput
             formControlName="notasEstrategicas"
             rows="2"
-            placeholder="Ej: Traccionar clientes de concesionarias para vender módulo enterprise; optimizar ASO con palabras clave de cobros..."
+            placeholder="Ej: Traccionar clientes para módulo enterprise; optimizar ASO con palabras clave..."
           ></textarea>
         </mat-form-field>
       </div>
-
     </mat-dialog-content>
 
     <mat-dialog-actions align="end" class="dialog-actions">

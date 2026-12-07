@@ -47,7 +47,13 @@
 
   .header-actions {
     display: flex;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 10px;
+
+    .btn-spinner {
+      display: inline-block;
+      margin-right: 6px;
+    }
   }
 }
 
@@ -64,9 +70,14 @@
 /* ── Layout Grid ── */
 .calendario-layout {
   display: grid;
-  grid-template-columns: 2.8fr 1.2fr;
+  grid-template-columns: minmax(0, 2.8fr) minmax(280px, 1.2fr);
   gap: 24px;
   align-items: start;
+}
+
+.calendario-main,
+.calendario-side {
+  min-width: 0;
 }
 
 @media (max-width: 1080px) {
@@ -119,12 +130,13 @@
 /* ── Weekdays ── */
 .weekdays-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
   margin-bottom: 8px;
   text-align: center;
 
   .weekday-cell {
+    min-width: 0;
     font-size: 0.78rem;
     font-weight: 700;
     text-transform: uppercase;
@@ -137,10 +149,12 @@
 /* ── Days Grid ── */
 .days-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
 
   .day-cell {
+    min-width: 0;
+    overflow: hidden;
     min-height: 105px;
     background: #0f172a;
     border: 1px solid rgba(255, 255, 255, 0.06);
@@ -158,6 +172,17 @@
       opacity: 0.35;
       background: rgba(15, 23, 42, 0.5);
     }
+
+    &.is-holiday {
+      border-color: rgba(248, 113, 113, 0.35);
+      background: rgba(239, 68, 68, 0.05);
+    }
+
+    &:hover .add-day-hint {
+      opacity: 1;
+    }
+
+    cursor: pointer;
 
     &.today {
       border: 1px solid #3b82f6;
@@ -181,6 +206,20 @@
         color: #cbd5e1;
       }
 
+      .day-badges {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .add-day-hint {
+        opacity: 0;
+        font-size: 0.85rem;
+        font-weight: 700;
+        color: #38bdf8;
+        transition: opacity 0.15s ease;
+      }
+
       .today-indicator {
         font-size: 0.62rem;
         font-weight: 700;
@@ -195,7 +234,46 @@
       display: flex;
       flex-direction: column;
       gap: 4px;
+      min-width: 0;
+      width: 100%;
       overflow: hidden;
+    }
+
+    .holiday-pill {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      color: #fca5a5;
+      font-size: 0.68rem;
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+
+      &.festividad {
+        background: rgba(234, 179, 8, 0.12);
+        border-color: rgba(234, 179, 8, 0.3);
+        color: #fde047;
+      }
+
+      .pill-icon {
+        font-size: 12px;
+        width: 12px;
+        height: 12px;
+        flex-shrink: 0;
+      }
+
+      .pill-title {
+        min-width: 0;
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 600;
+      }
     }
 
     .event-pill {
@@ -207,6 +285,8 @@
       border: 1px solid transparent;
       font-size: 0.72rem;
       cursor: pointer;
+      min-width: 0;
+      max-width: 100%;
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
@@ -228,6 +308,15 @@
         text-overflow: ellipsis;
         white-space: nowrap;
         font-weight: 600;
+      }
+
+      .warn-icon {
+        font-size: 12px;
+        width: 12px;
+        height: 12px;
+        color: #f87171;
+        margin-left: auto;
+        flex-shrink: 0;
       }
     }
   }
@@ -398,6 +487,46 @@
   background: #1e293b;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
+  margin-bottom: 16px;
+
+  &.feriados-card {
+    .feriados-mini-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .feriado-mini-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+      color: #cbd5e1;
+
+      .f-badge {
+        background: rgba(239, 68, 68, 0.18);
+        color: #fca5a5;
+        border: 1px solid rgba(248, 113, 113, 0.35);
+        padding: 1px 6px;
+        border-radius: 4px;
+        font-weight: 700;
+        font-size: 0.72rem;
+        flex-shrink: 0;
+
+        &.fest {
+          background: rgba(234, 179, 8, 0.15);
+          color: #fde047;
+          border-color: rgba(234, 179, 8, 0.35);
+        }
+      }
+
+      .f-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+  }
 
   h4 {
     margin: 0 0 10px;
@@ -429,6 +558,8 @@
         &.demo { background: #8b5cf6; }
         &.mvp { background: #38bdf8; }
         &.prod { background: #10b981; }
+        &.prop { background: #ec4899; }
+        &.fer { background: #f87171; }
       }
     }
   }

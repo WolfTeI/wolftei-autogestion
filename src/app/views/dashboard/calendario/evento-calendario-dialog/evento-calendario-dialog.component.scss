@@ -1,0 +1,71 @@
+.ev-dialog {
+  background: #111827;
+  color: #f8fafc;
+}
+
+.ev-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 22px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+
+  .ev-head-icon {
+    width: 38px;
+    height: 38px;
+    font-size: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    background: rgba(56, 189, 248, 0.14);
+    color: #38bdf8;
+  }
+
+  h2[mat-dialog-title] {
+    margin: 0;
+    padding: 0;
+    font-size: 1.1rem;
+    font-weight: 700;
+  }
+
+  .ev-sub {
+    margin: 2px 0 0;
+    font-size: 0.78rem;
+    color: #94a3b8;
+  }
+}
+
+.ev-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 22px 6px !important;
+}
+
+.full-w {
+  width: 100%;
+}
+
+.row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.opt-icon {
+  vertical-align: middle;
+  margin-right: 6px;
+  font-size: 18px;
+  width: 18px;
+  height: 18px;
+}
+
+.ev-actions {
+  padding: 10px 22px 16px !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+
+  .spacer {
+    flex: 1;
+  }
+}

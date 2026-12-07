@@ -11,8 +11,11 @@
 | **Tauri v2** | Entorno de ejecución Desktop (Rust) | Restricción estricta de IPC entre la webview y el sistema operativo, impidiendo acceso a comandos arbitrarios del sistema y delimitando el origen. |
 | **tauri-plugin-updater** | Actualizaciones automáticas y seguras | Verificación criptográfica de binarios con firma digital ED25519 (`pubkey`), previniendo ejecución de ejecutables maliciosos o adulterados (OWASP A08). |
 | **tauri-plugin-notification** | Notificaciones nativas del sistema operativo | Aislamiento de permisos en el manifest de capacidades (`capabilities/default.json`), sin acceso no autorizado a APIs de sistema operativo. |
+| **tauri-plugin-single-instance** | Bloqueo de múltiples instancias de ejecución | Impide la apertura concurrente de procesos duplicados mediante mutex/IPC local del sistema operativo, evitando conflictos de estado, sesiones o listeners duplicados (OWASP A04). |
+| **reqwest + url + regex (Rust)** | Extractor de metadatos (`fetch_store_metadata`) y feriados (`fetch_feriados_ar`) | Cliente HTTPS TLS 1.3 con timeout estricto y lista blanca anti-SSRF exclusiva para `play.google.com`, `apps.microsoft.com`, `www.microsoft.com`, `api.argentinadatos.com` y `date.nager.at` (OWASP A10). |
+| **rand + Puente Local (`127.0.0.1`)** | Sincronización local con Extensión Chrome (`WolfTeI Store Scraper`) | Token CSPRNG persistido de 128 bits validado en tiempo constante (`X-WolfTeI-Token`), bloqueo de orígenes web externos (solo `chrome-extension://`) y tope de carga de 128 KB para telemetría multi-sección. |
 | **Angular Material** | Componentes de Interfaz de Usuario | Validaciones de formulario reactivas y accesibles que impiden el envío de datos con formatos maliciosos o inconsistentes. |
-| **Web Crypto API (SubtleCrypto)** | Criptografía nativa del navegador (CSPRNG) | Generación de identificadores de propuestas (`wlf-XXXXXX`) y encuestas (`srv-XXXXXX`) con entropía segura a través de `crypto.getRandomValues()`. |
+| **Web Crypto API (SubtleCrypto)** | Criptografía nativa del navegador (CSPRNG) | Generación de identificadores de propuestas (`wlf-XXXXXX`), encuestas (`srv-XXXXXX`) y UIDs de eventos iCal (`crypto.randomUUID()`) con entropía segura. |
 
 ---
 
@@ -30,6 +33,11 @@ Con la migración directa a Firebase, el control de acceso se rige por las polí
 | `/technical_proposals/{id}` | **Privado** / Mixto | Creación/Edición/Eliminación requiere `request.auth != null`. Lectura pública restringida por `token` seguro CSPRNG (`inf-XXXXXX`). | `InformesTecnicosService` |
 | `/showcase/{id}` | **Público (Lectura)** / **Privado (Escritura)** | Lectura pública abierta (`allow read: if true;`) para logos y reseñas aprobadas sin datos PII; sincronización y escritura exclusiva para operadores (`request.auth != null`). | `ProyectosService` / `ShowcaseService` |
 | `/contacto/{id}` | **Público (Escritura)** / **Privado (Lectura)** | Creación abierta con validación de tipo de datos; lectura y borrado restringidos a `request.auth != null`. | `ContactoService` |
+| `/settings/fiscal` | **Privado** | Lectura y escritura restringida a operadores (`request.auth != null`), protegiendo CUIT y CBU (solo `/settings/global` es público). | `FiscalService` |
+| `/apps_stores/{id}` | **Privado** | Lectura y escritura exclusiva para operadores (`request.auth != null`). | `AppsStoresService` |
+| `/expenses/{id}` | **Privado** | Lectura y escritura exclusiva para operadores (`request.auth != null`). | `GastosService` |
+| `/calendar_events/{id}` | **Privado** | Agenda interna de WolfTeI exclusiva para operadores (`request.auth != null`). | `CalendarioService` |
+| `/calendar_holidays/{anio}` | **Privado** | Caché propio por año de feriados oficiales AR (`request.auth != null`). | `CalendarioService` |
 | `/usuarios/{id}` | **Privado (Lectura)** / **Denegado (Escritura)** | Lista blanca de operadores autorizados (RBAC). Lectura para verificación de identidad (`request.auth != null`), escritura bloqueada (`false`). | `AuthService` / Firebase Rules |
 
 ---
@@ -57,8 +65,10 @@ Con la migración directa a Firebase, el control de acceso se rige por las polí
 | :--- | :--- | :--- |
 | **A01: Broken Access Control** | Lectura o manipulación no autorizada de cotizaciones, clientes y proyectos | Matriz de permisos en `firestore.rules` con denegación por defecto (`allow read, write: if false;`) y verificación de identidad `request.auth != null`. |
 | **A02: Cryptographic Failures / Secrets Exposure** | Exposición de credenciales de infraestructura o API Keys en repositorios | Exclusión de archivos `environment*.ts` del control de versiones (`.gitignore`), segregación de llaves y uso de CSPRNG (`crypto.getRandomValues()`). |
-| **A03: Injection** | Inyecciones en formularios o parámetros de consulta | SDK de Firestore con parámetros fuertemente tipados y parseo de tipos en Angular. |
+| **A03: Injection** | Inyecciones en formularios, JSON externo o parámetros de consulta | SDK de Firestore con parámetros fuertemente tipados, parseo estricto en Angular y sanitizador recursivo `sanitizarMetricasDetalladas` (bloqueo de `__proto__`/`constructor`/`prototype`, límite de profundidad, filas y longitudes de texto). |
 | **A04: Insecure Design & Minimum Privilege** | Elevación indebida de privilegios en el sistema operativo host (Windows) | Los comandos nativos de inicio con Windows (`set_autostart`) operan exclusivamente en `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, sin requerir permisos elevados de administrador (UAC) ni modificar áreas globales del sistema (`HKLM`). |
 | **A07: Identification and Authentication Failures** | Conflicto o secuestro de sesiones en entornos multi-máquina | Persistencia de tokens de sesión independiente por dispositivo mediante `localStorage` y Firebase Auth, garantizando auto-login seguro y concurrente sin invalidación cruzada de credenciales. |
 | **A07: Identification and Authentication Failures** | Fuerza bruta o robo de credenciales | Autenticación gestionada por Firebase Auth con bloqueo ante intentos repetidos y rotación periódica de tokens JWT. |
 | **A08: Software and Data Integrity Failures** | Adulteración de firmas o contratos en local | Empaquetado estático y compilado de la firma oficial (`firma-oficial.ts`) y validación estricta en base de datos. |
+| **A10: Server-Side Request Forgery (SSRF)** | Peticiones HTTP desde el backend Rust a redes internas o hosts arbitrarios | Validación estricta de esquema `https://` y whitelist exclusiva de dominios de tiendas oficiales en `fetch_store_metadata`. |
+| **CSRF / Acceso Local no Autorizado** | Inyección desde pestañas web hacia el puerto local de sincronización | Receptor ligado exclusivamente a `127.0.0.1`, validación de origen `chrome-extension://` y autenticación obligatoria mediante token CSPRNG (`X-WolfTeI-Token`). |

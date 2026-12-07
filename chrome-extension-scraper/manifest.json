@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "WolfTeI Store Scraper",
+  "version": "1.0.0",
+  "description": "Extrae métricas de Google Play Console, Microsoft Partner Center y fichas públicas hacia WolfTeI Autogestión.",
+  "icons": {
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Extraer datos para WolfTeI"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "https://*.microsoft.com/*",
+    "https://play.google.com/*"
+  ]
+}

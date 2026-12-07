@@ -1,0 +1,441 @@
+<div class="telemetry-dialog">
+  <div class="telemetry-header">
+    <div class="telemetry-title-wrap">
+      @if (app.iconoUrl) {
+        <img [src]="app.iconoUrl" [alt]="app.nombre" class="telemetry-logo" />
+      } @else {
+        <div class="telemetry-logo-fallback">
+          <mat-icon>{{ esMicrosoft ? 'laptop_windows' : 'android' }}</mat-icon>
+        </div>
+      }
+      <div>
+        <h2 mat-dialog-title>{{ app.nombre }}</h2>
+        <div class="telemetry-sub">
+          <span class="scheme-chip" [class.ms]="esMicrosoft" [class.gp]="!esMicrosoft">
+            {{ esMicrosoft ? 'Esquema Microsoft Partner Center' : 'Esquema Google Play Console' }}
+          </span>
+          @if (app.paqueteId) {
+            <code>{{ app.paqueteId }}</code>
+          }
+          @if (detalle?.ultimaSincronizacion) {
+            <span class="sync-date">
+              Sincronizado: {{ detalle?.ultimaSincronizacion | date: 'dd/MM/yyyy HH:mm' }}
+            </span>
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="header-tools">
+      @if (detalle) {
+        <button mat-stroked-button type="button" (click)="mostrarJsonCrudo.set(!mostrarJsonCrudo())">
+          <mat-icon>data_object</mat-icon>
+          {{ mostrarJsonCrudo() ? 'Ver Tablas' : 'Ver JSON' }}
+        </button>
+      }
+    </div>
+  </div>
+
+  <mat-dialog-content class="telemetry-body">
+    @if (!detalle) {
+      <div class="empty-telemetry">
+        <mat-icon>analytics</mat-icon>
+        <h3>Todavía no hay métricas detalladas guardadas</h3>
+        <p>
+          Abrí esta aplicación en {{ esMicrosoft ? 'Microsoft Partner Center' : 'Google Play Console' }},
+          ejecutá la extensión <strong>WolfTeI Store Scraper</strong> (podés usar el auto-recorrido de pestañas)
+          y guardá los datos para visualizar acá las estadísticas completas por versión, país, errores y reseñas.
+        </p>
+      </div>
+    } @else if (mostrarJsonCrudo()) {
+      <div class="raw-json-box">
+        <div class="raw-json-bar">
+          <span>JSON incrustado en Firestore (`metricasDetalladas`)</span>
+          <button mat-button type="button" (click)="copiarJsonCompleto()">
+            <mat-icon>content_copy</mat-icon> Copiar JSON
+          </button>
+        </div>
+        <pre>{{ detalle | json }}</pre>
+      </div>
+    } @else if (esMicrosoft && detalle?.microsoft; as ms) {
+      <mat-tab-group animationDuration="180ms">
+        <!-- TAB 1: SUMMARY -->
+        <mat-tab label="Resumen">
+          <div class="tab-pad">
+            @if (ms.summary; as sum) {
+              <div class="kpi-mini-grid">
+                <div class="kpi-mini">
+                  <span class="k-lbl">MAD (30 días)</span>
+                  <span class="k-val">{{ sum.mad ?? '-' }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Sesiones (30 días)</span>
+                  <span class="k-val">{{ sum.sesiones ?? '-' }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Duración Media</span>
+                  <span class="k-val">{{ sum.duracionMediaMin !== undefined ? sum.duracionMediaMin + ' min' : '-' }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Tasa Bloqueos</span>
+                  <span class="k-val">{{ sum.tasaBloqueosPct !== undefined ? sum.tasaBloqueosPct + '%' : '-' }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Adquisiciones (Duración)</span>
+                  <span class="k-val accent">{{ sum.adquisicionesDuracion ?? app.descargasTotales }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Clasificación / Valoraciones</span>
+                  <span class="k-val gold">{{ sum.puntuacionClasificacion ?? app.calificacionPromedio }} ★ ({{ sum.valoracionesTotales ?? 0 }})</span>
+                </div>
+              </div>
+
+              @if (sum.distribucionVersiones?.length) {
+                <h4 class="table-title">Distribución por Versión de la Aplicación</h4>
+                @let colsVer = obtenerColumnas(sum.distribucionVersiones);
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        @for (c of colsVer; track c) {
+                          <th>{{ c }}</th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of sum.distribucionVersiones; track $index) {
+                        <tr>
+                          @for (c of colsVer; track $index) {
+                            <td>{{ obtenerCelda(row, c, $index) }}</td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            } @else {
+              <p class="tab-empty">No se capturó la pestaña Summary todavía.</p>
+            }
+          </div>
+        </mat-tab>
+
+        <!-- TAB 2: ACQUISITIONS (solo si existe) -->
+        @if (ms.acquisitions; as acq) {
+        <mat-tab label="Adquisiciones">
+          <div class="tab-pad">
+              <div class="kpi-mini-grid">
+                <div class="kpi-mini">
+                  <span class="k-lbl">Vistas de Página</span>
+                  <span class="k-val">{{ acq.vistasPagina ?? '-' }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Instalaciones (30d)</span>
+                  <span class="k-val accent">{{ acq.instalaciones ?? '-' }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Conversión</span>
+                  <span class="k-val">{{ acq.tasaConversionPct !== undefined ? acq.tasaConversionPct + '%' : '-' }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Éxito Instalación</span>
+                  <span class="k-val">{{ acq.tasaExitoInstalacionPct !== undefined ? acq.tasaExitoInstalacionPct + '%' : '-' }}</span>
+                </div>
+                @if (acq.canalAdquisicion) {
+                  <div class="kpi-mini">
+                    <span class="k-lbl">Intentos / Lanzamientos</span>
+                    <span class="k-val">
+                      {{ acq.canalAdquisicion.intentosInstalacion ?? '-' }} / {{ acq.canalAdquisicion.primerosLanzamientos ?? '-' }}
+                    </span>
+                  </div>
+                }
+              </div>
+
+              @if (acq.expansionGeografica?.length) {
+                <h4 class="table-title">Expansión Geográfica (Instalaciones)</h4>
+                @let colsGeo = obtenerColumnas(acq.expansionGeografica);
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        @for (c of colsGeo; track c) {
+                          <th>{{ c }}</th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of acq.expansionGeografica; track $index) {
+                        <tr>
+                          @for (c of colsGeo; track $index) {
+                            <td>{{ obtenerCelda(row, c, $index) }}</td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+          </div>
+        </mat-tab>
+        }
+
+        <!-- TAB 3: USAGE (solo si existe) -->
+        @if (ms.usage; as usg) {
+        <mat-tab label="Uso & Retención">
+          <div class="tab-pad">
+              <div class="kpi-mini-grid">
+                <div class="kpi-mini">
+                  <span class="k-lbl">MAD Promedio</span>
+                  <span class="k-val">{{ usg.madPromedio ?? '-' }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Nuevos Disp. Mensuales</span>
+                  <span class="k-val">{{ usg.nuevosDispositivosMensuales ?? '-' }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">DAD Promedio</span>
+                  <span class="k-val">{{ usg.dadPromedio ?? '-' }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Retención DAD/MAD</span>
+                  <span class="k-val accent">{{ usg.dadMadPct !== undefined ? usg.dadMadPct + '%' : '-' }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Sesiones Totales</span>
+                  <span class="k-val">{{ usg.sesionesTotales ?? '-' }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Interacción Media / Total</span>
+                  <span class="k-val">
+                    {{ usg.duracionMediaMin ?? '-' }}m / {{ usg.duracionTotalHoras ?? '-' }}h
+                  </span>
+                </div>
+              </div>
+
+              @if (usg.distribucionPaises?.length) {
+                <h4 class="table-title">Distribución por País</h4>
+                @let colsPais = obtenerColumnas(usg.distribucionPaises);
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        @for (c of colsPais; track c) {
+                          <th>{{ c }}</th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of usg.distribucionPaises; track $index) {
+                        <tr>
+                          @for (c of colsPais; track $index) {
+                            <td>{{ obtenerCelda(row, c, $index) }}</td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+
+              @if (usg.cohorte90Dias?.length) {
+                <h4 class="table-title">Uso Activo de Cohorte (90 días)</h4>
+                @let colsCoh = obtenerColumnas(usg.cohorte90Dias);
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        @for (c of colsCoh; track c) {
+                          <th>{{ c }}</th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of usg.cohorte90Dias; track $index) {
+                        <tr>
+                          @for (c of colsCoh; track $index) {
+                            <td>{{ obtenerCelda(row, c, $index) }}</td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+          </div>
+        </mat-tab>
+        }
+
+        <!-- TAB 4: HEALTH (solo si existe) -->
+        @if (ms.health; as hl) {
+        <mat-tab label="Salud / Bloqueos">
+          <div class="tab-pad">
+              <div class="kpi-mini-grid">
+                <div class="kpi-mini">
+                  <span class="k-lbl">Bloqueos</span>
+                  <span class="k-val">{{ hl.bloqueos ?? 0 }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Tasa de Bloqueos</span>
+                  <span class="k-val">{{ hl.tasaBloqueosPct !== undefined ? hl.tasaBloqueosPct + '%' : '0%' }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Total Colgar</span>
+                  <span class="k-val">{{ hl.totalColgar ?? 0 }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Dispositivos Afectados</span>
+                  <span class="k-val">{{ hl.dispositivosAfectados ?? 0 }}</span>
+                </div>
+              </div>
+
+              @if (hl.errores?.length) {
+                <h4 class="table-title">Errores Detectados</h4>
+                @let colsErr = obtenerColumnas(hl.errores);
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        @for (c of colsErr; track c) {
+                          <th>{{ c }}</th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of hl.errores; track $index) {
+                        <tr>
+                          @for (c of colsErr; track $index) {
+                            <td>{{ obtenerCelda(row, c, $index) }}</td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+          </div>
+        </mat-tab>
+        }
+
+        <!-- TAB 5: REVIEWS (solo si existe) -->
+        @if (ms.reviews; as rev) {
+        <mat-tab label="Valoraciones y Reseñas">
+          <div class="tab-pad">
+              <div class="kpi-mini-grid">
+                <div class="kpi-mini">
+                  <span class="k-lbl">Promedio</span>
+                  <span class="k-val gold">{{ rev.promedio ?? app.calificacionPromedio }} ★</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Valoraciones Totales</span>
+                  <span class="k-val">{{ rev.valoracionesTotales ?? app.totalResenas }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Clasificación Original / Revisada</span>
+                  <span class="k-val">{{ rev.clasificacionOriginal ?? 0 }} / {{ rev.clasificacionRevisada ?? 0 }}</span>
+                </div>
+              </div>
+
+              @if (desgloseEstrellasLista.length) {
+                <div class="stars-strip">
+                  @for (st of desgloseEstrellasLista; track st.label) {
+                    <span class="star-pill">{{ st.label }}: <strong>{{ st.valor }}</strong></span>
+                  }
+                </div>
+              }
+
+              @if (rev.resenas?.length) {
+                <h4 class="table-title">Reseñas Capturadas</h4>
+                @let colsRev = obtenerColumnas(rev.resenas);
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        @for (c of colsRev; track c) {
+                          <th>{{ c }}</th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of rev.resenas; track $index) {
+                        <tr>
+                          @for (c of colsRev; track $index) {
+                            <td>{{ obtenerCelda(row, c, $index) }}</td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+          </div>
+        </mat-tab>
+        }
+      </mat-tab-group>
+    } @else {
+      <!-- VISTA GOOGLE PLAY CONSOLE -->
+      <mat-tab-group animationDuration="180ms">
+        @for (sec of seccionesGoogle; track sec.key) {
+          <mat-tab [label]="sec.valor?.tituloSeccion || sec.key">
+            <div class="tab-pad">
+              <div class="kpi-mini-grid">
+                <div class="kpi-mini">
+                  <span class="k-lbl">Descargas</span>
+                  <span class="k-val">{{ sec.valor?.descargas ?? app.descargasTotales }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Activos / Mes</span>
+                  <span class="k-val">{{ sec.valor?.usuariosActivos ?? app.usuariosActivosMes }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Ingresos Estimados</span>
+                  <span class="k-val accent">{{ sec.valor?.ingresosEstimados ?? app.ingresoMensualEstimado }}</span>
+                </div>
+                <div class="kpi-mini">
+                  <span class="k-lbl">Rating / Reseñas</span>
+                  <span class="k-val gold">
+                    {{ sec.valor?.calificacionPromedio ?? app.calificacionPromedio }} ★ ({{ sec.valor?.totalResenas ?? app.totalResenas }})
+                  </span>
+                </div>
+              </div>
+
+              @for (tbl of sec.valor?.tablas || []; track $index) {
+                <h4 class="table-title">{{ tbl.titulo || 'Tabla de Métricas' }}</h4>
+                @let colsG = obtenerColumnas(tbl.rows);
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        @for (c of colsG; track c) {
+                          <th>{{ c }}</th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of tbl.rows; track $index) {
+                        <tr>
+                          @for (c of colsG; track $index) {
+                            <td>{{ obtenerCelda(row, c, $index) }}</td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </div>
+          </mat-tab>
+        }
+      </mat-tab-group>
+    }
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end" class="telemetry-actions">
+    <button mat-stroked-button type="button" (click)="irAEditar()">
+      <mat-icon>edit</mat-icon>
+      Editar / Sincronizar
+    </button>
+    <button mat-flat-button color="primary" type="button" (click)="cerrar()">
+      Cerrar
+    </button>
+  </mat-dialog-actions>
+</div>

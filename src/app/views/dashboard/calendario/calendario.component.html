@@ -2,23 +2,42 @@
   <div class="calendario-header">
     <div class="header-titles">
       <div class="title-with-badge">
-        <h1>Calendario de Entregas & Hitos</h1>
-        <span class="badge-cal">WINDOWS CALENDAR INTEGRATION</span>
+        <h1>Calendario & Agenda Interna</h1>
+        <span class="badge-cal">AGENDA SOBERANA WOLFTEI</span>
       </div>
       <p class="subtitle">
-        Seguimiento visual de fechas límite: Vistas previas de diseño, Demos funcionales, entregas de MVP y puestas en producción.
+        Cronograma de proyectos, reuniones propias y feriados de Argentina ({{ origenFeriadosTexto() }}).
       </p>
     </div>
 
     <div class="header-actions">
-      <button mat-stroked-button (click)="enviarRecordatorioWindows()" matTooltip="Emitir notificación push nativa de Windows con las entregas próximas">
-        <mat-icon style="color: #fbbf24;">notifications_active</mat-icon>
-        Alerta Windows
+      <button
+        mat-stroked-button
+        (click)="cargarFeriadosAnio(fechaVisualizada().getFullYear(), true)"
+        [disabled]="sincronizandoFeriados()"
+        [matTooltip]="'Sincronizar feriados oficiales ' + fechaVisualizada().getFullYear() + ' (' + origenFeriadosTexto() + ')'"
+      >
+        @if (sincronizandoFeriados()) {
+          <mat-spinner diameter="16" class="btn-spinner"></mat-spinner>
+        } @else {
+          <mat-icon>sync</mat-icon>
+        }
+        Feriados {{ fechaVisualizada().getFullYear() }}
       </button>
 
-      <button mat-flat-button color="primary" (click)="exportarCalendarioWindowsICS()" matTooltip="Descargar archivo .ics compatible con la app Calendario de Windows y Microsoft Outlook">
-        <mat-icon>calendar_month</mat-icon>
-        Exportar a Calendario Windows (.ics)
+      <button mat-stroked-button (click)="enviarRecordatorioWindows()" matTooltip="Emitir notificación local de escritorio con el próximo hito">
+        <mat-icon style="color: #fbbf24;">notifications_active</mat-icon>
+        Alerta
+      </button>
+
+      <button mat-stroked-button (click)="exportarCalendarioICS()" matTooltip="Exportar copia de respaldo iCalendar (.ics)">
+        <mat-icon>download</mat-icon>
+        Exportar (.ics)
+      </button>
+
+      <button mat-flat-button color="primary" (click)="abrirNuevoEvento()">
+        <mat-icon>add</mat-icon>
+        Nuevo Evento
       </button>
     </div>
   </div>
@@ -26,18 +45,16 @@
   @if (cargando()) {
     <div class="loading-state">
       <mat-spinner diameter="48"></mat-spinner>
-      <p>Cargando cronogramas de proyectos...</p>
+      <p>Cargando agenda y cronogramas...</p>
     </div>
   } @else {
     <div class="calendario-layout">
-      
       <!-- ── COLUMNA PRINCIPAL: CUADRÍCULA MENSUAL ── -->
       <div class="calendario-main">
         <mat-card class="cal-card">
-          <!-- Barra de navegación del mes -->
           <div class="month-nav-bar">
             <div class="month-selector">
-              <h2>{{ fechaVisualizada() | date: 'MMMM yyyy' : '' : 'es-AR' | titlecase }}</h2>
+              <h2>{{ tituloMes() }}</h2>
               <button mat-stroked-button class="btn-hoy" (click)="irAHoy()">Hoy</button>
             </div>
 
@@ -51,41 +68,65 @@
             </div>
           </div>
 
-          <!-- Cabecera de días de la semana -->
           <div class="weekdays-grid">
             @for (dia of diasSemana; track dia) {
               <div class="weekday-cell">{{ dia }}</div>
             }
           </div>
 
-          <!-- Cuadrícula de días -->
           <div class="days-grid">
             @for (dia of matrizMes(); track dia.fechaStr) {
               <div
                 class="day-cell"
                 [class.other-month]="!dia.esMesActual"
                 [class.today]="dia.esHoy"
+                [class.is-holiday]="dia.esFeriadoNacional"
                 [class.has-events]="dia.eventos.length > 0"
+                (click)="abrirNuevoEvento(dia.fechaStr)"
+                matTooltip="Hacé clic para agendar un evento el {{ dia.fechaStr }}"
               >
                 <div class="day-header">
                   <span class="day-number">{{ dia.numeroDia }}</span>
-                  @if (dia.esHoy) {
-                    <span class="today-indicator">HOY</span>
-                  }
+                  <div class="day-badges">
+                    @if (dia.esHoy) {
+                      <span class="today-indicator">HOY</span>
+                    }
+                    <span class="add-day-hint">+</span>
+                  </div>
                 </div>
 
                 <div class="events-container">
+                  @for (fer of dia.feriadosDia; track fer.nombre) {
+                    <div
+                      class="holiday-pill"
+                      [class.festividad]="fer.tipo === 'festividad'"
+                      [matTooltip]="fer.nombre + ' (' + fer.origen + ')'"
+                      (click)="$event.stopPropagation()"
+                    >
+                      <mat-icon class="pill-icon">{{ fer.tipo === 'festividad' ? 'celebration' : 'event_busy' }}</mat-icon>
+                      <span class="pill-title">{{ fer.nombre }}</span>
+                    </div>
+                  }
+
                   @for (ev of dia.eventos; track ev.id) {
                     <div
                       class="event-pill"
                       [style.backgroundColor]="ev.color + '25'"
                       [style.borderColor]="ev.color + '60'"
                       [style.color]="ev.color"
-                      [matTooltip]="ev.tipoEtiqueta + ' · ' + ev.proyectoTitulo + ' (' + ev.clienteNombre + ')'"
-                      (click)="abrirProyecto(ev.proyectoId)"
+                      [matTooltip]="
+                        ev.tipoEtiqueta +
+                        ' · ' +
+                        ev.proyectoTitulo +
+                        (dia.esFeriadoNacional && !ev.esEventoPropio ? ' ⚠️ Cae en feriado nacional' : '')
+                      "
+                      (click)="abrirEventoOProyecto(ev, $event)"
                     >
                       <mat-icon class="pill-icon">{{ ev.icono }}</mat-icon>
                       <span class="pill-title">{{ ev.proyectoTitulo }}</span>
+                      @if (dia.esFeriadoNacional && !ev.esEventoPropio) {
+                        <mat-icon class="warn-icon">warning</mat-icon>
+                      }
                     </div>
                   }
                 </div>
@@ -95,14 +136,14 @@
         </mat-card>
       </div>
 
-      <!-- ── COLUMNA LATERAL: PRÓXIMOS HITOS DEL CRONOGRAMA ── -->
+      <!-- ── COLUMNA LATERAL: PRÓXIMOS HITOS, AGENDA Y FERIADOS ── -->
       <div class="calendario-side">
         <mat-card class="proximos-card">
           <div class="side-header">
-            <mat-icon style="color: #38bdf8;">upcoming</mat-icon>
+            <mat-icon style="color: #38bdf8;">event_note</mat-icon>
             <div>
-              <h3>Próximos Hitos</h3>
-              <small>Compromisos agendados</small>
+              <h3>Próximos Hitos & Agenda</h3>
+              <small>Entregas y eventos propios</small>
             </div>
           </div>
 
@@ -111,8 +152,8 @@
           @if (proximosHitos().length === 0) {
             <div class="empty-side">
               <mat-icon>event_available</mat-icon>
-              <p>No hay entregas pendientes registradas en los próximos días.</p>
-              <small>Configurá las fechas en cada proyecto o al crear uno nuevo.</small>
+              <p>No hay entregas ni eventos próximos.</p>
+              <small>Hacé clic en cualquier día del calendario para agendar.</small>
             </div>
           } @else {
             <div class="proximos-list">
@@ -132,12 +173,12 @@
                     </span>
                   </div>
 
-                  <strong class="p-title" (click)="abrirProyecto(h.proyectoId)">
+                  <strong class="p-title" (click)="abrirEventoOProyecto(h)">
                     {{ h.proyectoTitulo }}
                   </strong>
 
                   <div class="p-cliente">
-                    <mat-icon>person</mat-icon>
+                    <mat-icon>{{ h.esEventoPropio ? 'notes' : 'person' }}</mat-icon>
                     <span>{{ h.clienteNombre }}</span>
                   </div>
 
@@ -145,7 +186,7 @@
                     <span class="p-fecha">{{ h.fecha | date: 'dd/MM/yyyy' }}</span>
 
                     <div class="p-actions">
-                      @if (h.clienteTelefono) {
+                      @if (h.clienteTelefono && !h.esEventoPropio) {
                         <button
                           mat-icon-button
                           (click)="contactarWhatsApp(h)"
@@ -157,10 +198,10 @@
                       }
                       <button
                         mat-icon-button
-                        (click)="abrirProyecto(h.proyectoId)"
-                        matTooltip="Ver expediente del proyecto"
+                        (click)="abrirEventoOProyecto(h)"
+                        [matTooltip]="h.esEventoPropio ? 'Editar evento' : 'Ver expediente del proyecto'"
                       >
-                        <mat-icon>open_in_new</mat-icon>
+                        <mat-icon>{{ h.esEventoPropio ? 'edit' : 'open_in_new' }}</mat-icon>
                       </button>
                     </div>
                   </div>
@@ -170,18 +211,35 @@
           }
         </mat-card>
 
-        <!-- Leyenda de Colores de Hitos -->
+        @if (proximosFeriados().length > 0) {
+          <mat-card class="legend-card feriados-card">
+            <h4>Próximos Feriados & Festividades</h4>
+            <div class="feriados-mini-list">
+              @for (fer of proximosFeriados(); track fer.fecha + fer.nombre) {
+                <div class="feriado-mini-row">
+                  <span class="f-badge" [class.fest]="fer.tipo === 'festividad'">
+                    {{ fer.fecha | date: 'dd/MM' }}
+                  </span>
+                  <span class="f-name">{{ fer.nombre }}</span>
+                </div>
+              }
+            </div>
+          </mat-card>
+        }
+
+        <!-- Leyenda de Colores -->
         <mat-card class="legend-card">
-          <h4>Tipos de Hitos</h4>
+          <h4>Referencias</h4>
           <div class="legend-items">
             <div class="legend-item"><span class="dot vp"></span> Vista Previa / Wireframe</div>
             <div class="legend-item"><span class="dot demo"></span> Demo Funcional de Avance</div>
             <div class="legend-item"><span class="dot mvp"></span> Entrega de Versión MVP</div>
             <div class="legend-item"><span class="dot prod"></span> Puesta en Producción / Entrega</div>
+            <div class="legend-item"><span class="dot prop"></span> Evento / Reunión WolfTeI</div>
+            <div class="legend-item"><span class="dot fer"></span> Feriado Nacional (AR)</div>
           </div>
         </mat-card>
       </div>
-
     </div>
   }
 </div>

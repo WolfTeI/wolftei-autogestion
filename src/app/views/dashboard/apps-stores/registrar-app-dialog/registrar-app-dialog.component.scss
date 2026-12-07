@@ -1,53 +1,196 @@
 .app-dialog-container {
   color: #f1f5f9;
-  min-width: 620px;
-  max-width: 760px;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
 
   .dialog-header {
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 16px 24px 8px;
+    padding: 18px 24px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 
     .header-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: 10px;
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
       background: rgba(16, 185, 129, 0.15);
       color: #34d399;
       display: flex;
       align-items: center;
       justify-content: center;
       font-size: 24px;
+      overflow: hidden;
+      flex-shrink: 0;
+
+      .header-app-logo {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+    }
+
+    .header-titles {
+      min-width: 0;
+      flex: 1;
     }
 
     h2 {
       margin: 0;
+      padding: 0;
       font-size: 1.25rem;
       font-weight: 700;
       color: #f8fafc;
+      line-height: 1.3;
     }
 
     .dialog-subtitle {
       margin: 2px 0 0;
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       color: #94a3b8;
     }
   }
 
   .dialog-content {
-    padding: 12px 24px;
-    max-height: 72vh;
+    padding: 16px 24px !important;
+    max-height: 74vh;
     overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  // ── Panel de Importación Automática ──
+  .import-panel {
+    background: rgba(56, 189, 248, 0.06);
+    border: 1px solid rgba(56, 189, 248, 0.22);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+
+    .import-link-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+
+      .url-field {
+        flex: 1 1 320px;
+        min-width: 0;
+      }
+
+      .btn-import-link {
+        height: 48px;
+        padding: 0 18px;
+        font-weight: 600;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+    }
+
+    .extension-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-top: 10px;
+      border-top: 1px dashed rgba(255, 255, 255, 0.1);
+
+      .ext-status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 0.8rem;
+        color: #cbd5e1;
+        flex: 1 1 260px;
+
+        .ext-icon {
+          color: #a78bfa;
+          font-size: 20px;
+          width: 20px;
+          height: 20px;
+          flex-shrink: 0;
+        }
+      }
+
+      .ext-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+
+        .btn-ext-sm {
+          font-size: 0.78rem;
+          height: 34px;
+          padding: 0 12px;
+        }
+      }
+    }
+
+    .manual-paste-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 8px;
+
+      .full-width {
+        width: 100%;
+      }
+
+      .manual-paste-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+    }
+
+    .bridge-pairing-box {
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+
+      .pairing-meta {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 0.78rem;
+        color: #cbd5e1;
+
+        code {
+          color: #38bdf8;
+          background: rgba(56, 189, 248, 0.12);
+          padding: 2px 6px;
+          border-radius: 4px;
+          user-select: text;
+          -webkit-user-select: text;
+        }
+      }
+
+      .pairing-btns {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+    }
   }
 
   .section-divider {
-    margin: 8px 0 16px;
-    padding-top: 10px;
+    margin: 6px 0 14px;
+    padding-top: 12px;
     border-top: 1px dashed rgba(255, 255, 255, 0.12);
 
     span {
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       text-transform: uppercase;
       letter-spacing: 0.05em;
       color: #38bdf8;
@@ -55,18 +198,40 @@
     }
   }
 
-  .form-row {
-    display: flex;
+  // ── Grids limpios sin recorte ni solapamiento ──
+  .grid-row {
+    display: grid;
     gap: 12px;
-    margin-bottom: 2px;
-    flex-wrap: wrap;
+    margin-bottom: 4px;
 
-    .col-12 { flex: 1 1 100%; width: 100%; }
-    .col-7  { flex: 1 1 calc(58% - 6px); }
-    .col-6  { flex: 1 1 calc(50% - 6px); }
-    .col-5  { flex: 1 1 calc(42% - 6px); }
-    .col-4  { flex: 1 1 calc(33.333% - 8px); }
-    .col-3  { flex: 1 1 calc(25% - 9px); }
+    mat-form-field {
+      width: 100%;
+      min-width: 0;
+    }
+  }
+
+  .grid-1 {
+    grid-template-columns: 1fr;
+  }
+
+  .grid-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .grid-main-identity {
+    grid-template-columns: 1.4fr 1fr;
+  }
+
+  .grid-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  @media (max-width: 640px) {
+    .grid-2,
+    .grid-3,
+    .grid-main-identity {
+      grid-template-columns: 1fr;
+    }
   }
 
   .opt-icon {
@@ -78,13 +243,14 @@
   }
 
   .dialog-actions {
-    padding: 16px 24px;
+    padding: 14px 24px 18px !important;
     border-top: 1px solid rgba(255, 255, 255, 0.08);
     display: flex;
+    justify-content: flex-end;
     gap: 10px;
 
     .btn-spinner {
-      margin-right: 8px;
+      margin-right: 6px;
       display: inline-block;
     }
   }
