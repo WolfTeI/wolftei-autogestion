@@ -35,10 +35,12 @@ export interface ProyectoView extends Proyecto {
 }
 
 export const KANBAN_COLUMNS = [
-  { id: 'esperando_anticipo', label: 'Esperando Pago',  icon: 'pending_actions', color: '#f59e0b' },
-  { id: 'en_progreso',        label: 'En Desarrollo',   icon: 'engineering',     color: '#3b82f6' },
-  { id: 'testing',            label: 'QA / Testing',    icon: 'rule',            color: '#8b5cf6' },
-  { id: 'entregado',          label: 'Entregado',       icon: 'task_alt',        color: '#10b981' }
+  { id: 'esperando_anticipo',   label: 'Esperando Pago',       icon: 'pending_actions', color: '#f59e0b' },
+  { id: 'en_progreso',          label: 'En Desarrollo',        icon: 'engineering',     color: '#3b82f6' },
+  { id: 'testing',              label: 'QA / Testing',         icon: 'rule',            color: '#8b5cf6' },
+  { id: 'demo_cliente',         label: 'Demo con Cliente',     icon: 'smart_display',   color: '#00e5ff' },
+  { id: 'pago_final_pendiente', label: 'Cobro Final / Entrega', icon: 'payments',       color: '#eab308' },
+  { id: 'entregado',            label: 'Entregado',            icon: 'task_alt',        color: '#10b981' }
 ];
 
 @Component({
@@ -466,6 +468,9 @@ Saludos,
       case 'entregado': return 'primary';
       case 'en_progreso': return 'accent';
       case 'testing': return '#8b5cf6';
+      case 'demo_cliente': return '#00e5ff';
+      case 'pago_final_pendiente': return '#eab308';
+      case 'esperando_anticipo':
       case 'pendiente': return 'warn';
       default: return '';
     }

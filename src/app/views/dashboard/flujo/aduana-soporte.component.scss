@@ -1,0 +1,155 @@
+.soporte-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 12px;
+}
+
+.sop-selector-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  background: rgba(8, 16, 24, 0.9);
+  border: 1px solid rgba(0, 255, 156, 0.25);
+
+  .sel-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    mat-icon {
+      color: #00ff9c;
+    }
+
+    h3 {
+      margin: 0;
+      color: #f8fafc;
+    }
+
+    p {
+      margin: 2px 0 0;
+      font-size: 0.78rem;
+      color: #94a3b8;
+    }
+  }
+
+  .sel-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+
+    .proj-field {
+      min-width: 260px;
+      margin-bottom: -1.25em;
+    }
+  }
+}
+
+.sop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 16px;
+}
+
+.sop-card {
+  padding: 18px;
+  background: rgba(8, 16, 24, 0.9);
+  border: 1px solid rgba(0, 229, 255, 0.22);
+
+  h4 {
+    margin: 0 0 12px;
+    color: #f8fafc;
+  }
+}
+
+.garantia-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+
+  &.ok {
+    background: rgba(0, 255, 156, 0.12);
+    border: 1px solid rgba(0, 255, 156, 0.3);
+    color: #5bffbe;
+  }
+
+  &.expired {
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    color: #fcd34d;
+  }
+}
+
+.manual-reader {
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  margin-bottom: 12px;
+
+  strong {
+    display: block;
+    font-size: 0.78rem;
+    color: #67e8f9;
+    margin-bottom: 4px;
+  }
+
+  p {
+    margin: 0;
+    font-size: 0.82rem;
+    color: #e2e8f0;
+    white-space: pre-line;
+  }
+
+  .muted {
+    color: #64748b;
+  }
+}
+
+.last-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  > strong {
+    font-size: 0.78rem;
+    color: #94a3b8;
+  }
+
+  .note-mini {
+    padding: 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.03);
+
+    small {
+      display: block;
+      font-size: 0.7rem;
+      color: #64748b;
+    }
+
+    strong {
+      font-size: 0.8rem;
+      color: #e2e8f0;
+    }
+  }
+}
+
+.full-w {
+  width: 100%;
+}
+
+.triage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}

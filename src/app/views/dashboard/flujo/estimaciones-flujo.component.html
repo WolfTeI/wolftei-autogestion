@@ -1,0 +1,296 @@
+<div class="est-shell">
+  @if (modo === 'ventas') {
+    <div class="est-grid">
+      <!-- ── FORMULARIO DE RELEVAMIENTO VENTAS -> ARQUITECTURA ── -->
+      <mat-card class="est-card">
+        <div class="card-head">
+          <mat-icon>assignment_add</mat-icon>
+          <div>
+            <h2>1. Informe de Necesidades del Cliente → Arquitectura</h2>
+            <p>Sacá el problema raíz en la charla comercial y pedile a Arquitectura la propuesta técnica + presupuesto.</p>
+          </div>
+        </div>
+
+        <form [formGroup]="formVentas" (ngSubmit)="enviarSolicitudArquitectura()" class="est-form">
+          <div class="row-2">
+            <mat-form-field appearance="outline">
+              <mat-label>Cliente Existente (opcional)</mat-label>
+              <mat-select formControlName="clientId" (selectionChange)="onClienteSeleccionado($event.value)">
+                <mat-option value="">Prospecto / Cliente Nuevo</mat-option>
+                @for (c of clientes(); track c.id) {
+                  <mat-option [value]="c.id">{{ c.name }} ({{ c.company || 'Particular' }})</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Nombre / Contacto del Cliente*</mat-label>
+              <input matInput formControlName="clientName" />
+            </mat-form-field>
+          </div>
+
+          <div class="row-2">
+            <mat-form-field appearance="outline">
+              <mat-label>Título del Sistema / App Solicitada*</mat-label>
+              <input matInput formControlName="tituloProyecto" placeholder="Ej. App Móvil de Clima y Alertas" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Plataforma</mat-label>
+              <mat-select formControlName="plataforma">
+                <mat-option value="Fullstack">Fullstack (Web + Backend)</mat-option>
+                <mat-option value="Mobile">Mobile (Android / iOS)</mat-option>
+                <mat-option value="Web">Web App</mat-option>
+                <mat-option value="Desktop">Desktop (Windows / Tauri)</mat-option>
+                <mat-option value="API / Backend">API / Integración ERP</mat-option>
+              </mat-select>
+            </mat-form-field>
+          </div>
+
+          <mat-form-field appearance="outline" class="full-w">
+            <mat-label>Problema Raíz y Preguntas de Diagnóstico (¿qué dolor resuelve?)*</mat-label>
+            <textarea
+              matInput
+              rows="3"
+              formControlName="problemaRaiz"
+              placeholder="Ej. Hoy cargan todo en planillas manuales, necesitan alertas en tiempo real, roles separados y control offline..."
+            ></textarea>
+          </mat-form-field>
+
+          <div class="row-2">
+            <mat-form-field appearance="outline">
+              <mat-label>Presupuesto Orientativo del Cliente</mat-label>
+              <input matInput formControlName="presupuestoCliente" placeholder="Ej. Hasta USD 1.500" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Plazo Esperado</mat-label>
+              <input matInput formControlName="plazoDeseado" />
+            </mat-form-field>
+          </div>
+
+          @if (reglasBloqueadas().length > 0) {
+            <div class="blacklist-alert" style="background: rgba(244,63,94,0.08); border: 1px solid rgba(244,63,94,0.35); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px;">
+              <strong style="color: #fda4af; font-size: 0.82rem;">⛔ Blacklist WolfTeI (NO prometer al cliente):</strong>
+              @for (blk of reglasBloqueadas(); track blk.codigo) {
+                <div style="font-size: 0.78rem; color: #fecdd3; margin-top: 3px;">• {{ blk.titulo }}</div>
+              }
+            </div>
+          }
+
+          @if (costosYExclusiones().length > 0) {
+            <div class="terceros-box">
+              <strong>Costos Adicionales de Terceros y Exclusiones (avisar al cliente)</strong>
+              <div class="terceros-list">
+                @for (item of costosYExclusiones(); track item.codigo) {
+                  <label class="tercero-item">
+                    <mat-checkbox
+                      [checked]="serviciosSeleccionados().has(item.titulo + ' (' + item.costoAdicionalTipo + ')')"
+                      (change)="toggleServicioTercero(item.titulo + ' (' + item.costoAdicionalTipo + ')')"
+                    >
+                      <span><strong>{{ item.titulo }}</strong> — {{ item.costoAdicionalTipo }}</span>
+                    </mat-checkbox>
+                  </label>
+                }
+              </div>
+            </div>
+          }
+
+          <mat-form-field appearance="outline" class="full-w">
+            <mat-label>Observaciones de Ventas para Arquitectura</mat-label>
+            <textarea matInput rows="2" formControlName="notasVentas"></textarea>
+          </mat-form-field>
+
+          <button mat-flat-button color="primary" type="submit" [disabled]="guardando()">
+            <mat-icon>send</mat-icon> Solicitar Propuesta Técnica a Arquitectura
+          </button>
+        </form>
+      </mat-card>
+
+      <!-- ── BANDEJA DE DEVOLUCIONES COTIZADAS POR ARQUITECTURA PARA NEGOCIAR ── -->
+      <mat-card class="est-card">
+        <div class="card-head">
+          <mat-icon>price_check</mat-icon>
+          <div>
+            <h2>2. Cotizaciones Listas de Arquitectura ({{ cotizadasParaVentas().length }})</h2>
+            <p>Aplicá descuentos si negociaste con el cliente y convertí directo en Presupuesto Web.</p>
+          </div>
+        </div>
+
+        <div class="est-list">
+          @for (est of estimaciones(); track est.id) {
+            <button
+              type="button"
+              class="est-item-btn"
+              [class.active]="seleccionada()?.id === est.id"
+              (click)="seleccionar(est)"
+            >
+              <div>
+                <strong>{{ est.tituloProyecto }}</strong>
+                <small>{{ est.clientName }} · {{ est.plataforma }} · {{ est.createdAt | date: 'dd/MM' }}</small>
+              </div>
+              <span class="st-pill" [class]="est.estado">
+                {{ est.estado === 'cotizado_arquitectura' ? 'LISTO PARA VENDER' : est.estado.toUpperCase() }}
+              </span>
+            </button>
+          }
+        </div>
+
+        @if (seleccionada(); as sel) {
+          <div class="negotiate-box">
+            <h3>{{ sel.tituloProyecto }} ({{ sel.clientName }})</h3>
+            @if (sel.estado === 'cotizado_arquitectura') {
+              <p class="tech-summary">
+                <strong>Arquitecto:</strong> {{ sel.cotizadoPorNombre }} ·
+                <strong>Horas:</strong> {{ sel.horasTotales }} hs ·
+                <strong>Precio Base:</strong> {{ sel.precioBaseSugerido | currency: sel.currency : 'symbol' : '1.0-0' }} {{ sel.currency }}
+              </p>
+              <p class="tech-notes">{{ sel.requerimientos }}</p>
+
+              <div class="row-2">
+                <mat-form-field appearance="outline">
+                  <mat-label>Descuento Negociado (0 - 50%)</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    [ngModel]="descuentoPercent()"
+                    (ngModelChange)="descuentoPercent.set(+$event || 0)"
+                  />
+                </mat-form-field>
+
+                <div class="final-price-box">
+                  <span>Precio Final al Cliente</span>
+                  <strong>{{ precioFinalNegociado() | currency: sel.currency : 'symbol' : '1.0-0' }} {{ sel.currency }}</strong>
+                </div>
+              </div>
+
+              <mat-form-field appearance="outline" class="full-w">
+                <mat-label>Motivo / Condiciones Comerciales</mat-label>
+                <input
+                  matInput
+                  [ngModel]="motivoDescuento()"
+                  (ngModelChange)="motivoDescuento.set($event)"
+                  placeholder="Ej. Bonificación por contratación anual / pago en 2 cuotas"
+                />
+              </mat-form-field>
+
+              <button mat-flat-button color="primary" type="button" (click)="generarPresupuestoCliente()" [disabled]="guardando()">
+                <mat-icon>request_quote</mat-icon> Generar Presupuesto y Enviar al Cliente
+              </button>
+            } @else {
+              <p class="muted">Estado actual: <strong>{{ sel.estado }}</strong>. {{ sel.problemaRaiz }}</p>
+            }
+          </div>
+        }
+      </mat-card>
+    </div>
+  } @else {
+    <!-- ── MODO ARQUITECTURA (DES_ARQ): PLAN TÉCNICO Y CÁLCULO AUTOMÁTICO ── -->
+    <div class="est-grid">
+      <mat-card class="est-card">
+        <div class="card-head">
+          <mat-icon>inbox</mat-icon>
+          <div>
+            <h2>Solicitudes de Ventas & Soporte ({{ pendientesArquitectura().length }} pendientes)</h2>
+            <p>Seleccioná un relevamiento para armar módulos, estimar horas y calcular el precio base.</p>
+          </div>
+        </div>
+
+        <div class="est-list">
+          @for (est of estimaciones(); track est.id) {
+            <button
+              type="button"
+              class="est-item-btn"
+              [class.active]="seleccionada()?.id === est.id"
+              (click)="seleccionar(est)"
+            >
+              <div>
+                <strong>{{ est.tituloProyecto }}</strong>
+                <small>{{ est.clientName }} · Presupuesto cliente: {{ est.presupuestoCliente || 'No informado' }}</small>
+              </div>
+              <span class="st-pill" [class]="est.estado">{{ est.estado }}</span>
+            </button>
+          }
+        </div>
+      </mat-card>
+
+      <mat-card class="est-card">
+        @if (seleccionada(); as sel) {
+          <div class="card-head">
+            <mat-icon>architecture</mat-icon>
+            <div>
+              <h2>Plan Técnico y Estimación: {{ sel.tituloProyecto }}</h2>
+              <p><strong>Problema raíz:</strong> {{ sel.problemaRaiz }}</p>
+            </div>
+          </div>
+
+          <form [formGroup]="formArquitectura" (ngSubmit)="devolverCotizacionAVentas()" class="est-form">
+            <div class="row-2">
+              <mat-form-field appearance="outline">
+                <mat-label>Stack Tecnológico Recomendado*</mat-label>
+                <input matInput formControlName="stackRecomendado" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Moneda Base</mat-label>
+                <mat-select formControlName="currency">
+                  <mat-option value="USD">USD</mat-option>
+                  <mat-option value="ARS">ARS</mat-option>
+                </mat-select>
+              </mat-form-field>
+            </div>
+
+            <mat-form-field appearance="outline" class="full-w">
+              <mat-label>Plan de Requerimientos e Integraciones Técnicas*</mat-label>
+              <textarea matInput rows="3" formControlName="requerimientos"></textarea>
+            </mat-form-field>
+
+            <div class="modules-box" formArrayName="modulos">
+              <div class="mod-head">
+                <strong>Módulos y Horas ({{ horasCalculadas }} hs totales)</strong>
+                <button mat-stroked-button type="button" (click)="agregarModuloArquitectura()">
+                  <mat-icon>add</mat-icon> Módulo
+                </button>
+              </div>
+              @for (m of modulosArray.controls; track $index; let idx = $index) {
+                <div class="mod-row" [formGroupName]="idx">
+                  <input class="cyber-input" placeholder="Módulo" formControlName="name" />
+                  <input class="cyber-input" placeholder="Descripción técnica" formControlName="description" />
+                  <input class="cyber-input hrs" type="number" placeholder="Hs" formControlName="horasEstimadas" />
+                  <button mat-icon-button type="button" (click)="quitarModuloArquitectura(idx)">
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                </div>
+              }
+            </div>
+
+            <div class="row-3">
+              <mat-form-field appearance="outline">
+                <mat-label>Tarifa / Hora</mat-label>
+                <input matInput type="number" formControlName="tarifaHoraBase" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>% Margen Riesgo</mat-label>
+                <input matInput type="number" formControlName="margenRiesgoPercent" />
+              </mat-form-field>
+              <div class="final-price-box">
+                <span>Precio Base Automático</span>
+                <strong>{{ precioBaseCalculado | currency: formArquitectura.value.currency || 'USD' : 'symbol' : '1.0-0' }}</strong>
+              </div>
+            </div>
+
+            <mat-form-field appearance="outline" class="full-w">
+              <mat-label>Notas para Ventas y para Desarrollo</mat-label>
+              <textarea matInput rows="2" formControlName="observacionesArquitectura"></textarea>
+            </mat-form-field>
+
+            <button mat-flat-button color="primary" type="submit" [disabled]="guardando()">
+              <mat-icon>send</mat-icon> Enviar Plan y Presupuesto Base a Ventas
+            </button>
+          </form>
+        } @else {
+          <p class="muted">Seleccioná una solicitud de la izquierda para armar su propuesta técnica.</p>
+        }
+      </mat-card>
+    </div>
+  }
+</div>

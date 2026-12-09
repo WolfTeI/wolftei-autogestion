@@ -1,0 +1,128 @@
+<div class="bit-grid">
+  <mat-card class="bit-card">
+    <div class="bit-head">
+      <mat-icon>menu_book</mat-icon>
+      <div>
+        <h3>Registrar Demo, Documentación o Traspaso entre Áreas</h3>
+        <p>Toda nota, URL de Demo y Manual de Uso queda guardada dentro del expediente de este proyecto.</p>
+      </div>
+    </div>
+
+    <form [formGroup]="formHito" (ngSubmit)="guardarRegistro()" class="bit-form">
+      <div class="row-3">
+        <mat-form-field appearance="outline">
+          <mat-label>Área Origen</mat-label>
+          <mat-select formControlName="areaOrigen">
+            <mat-option value="COM_VTA">Ventas</mat-option>
+            <mat-option value="DES_ARQ">Arquitectura</mat-option>
+            <mat-option value="DES_DEV">Programación / QA</mat-option>
+            <mat-option value="DES_IMP">Implementación / Soporte</mat-option>
+            <mat-option value="ADM_FAC">Finanzas / Cobros</mat-option>
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Área Destino</mat-label>
+          <mat-select formControlName="areaDestino">
+            <mat-option value="DES_DEV">Programación / QA</mat-option>
+            <mat-option value="DES_IMP">Implementación / Soporte</mat-option>
+            <mat-option value="ADM_FAC">Finanzas (Cobros / Entrega)</mat-option>
+            <mat-option value="COM_VTA">Ventas</mat-option>
+            <mat-option value="PROYECTO">Expediente General</mat-option>
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Tipo de Registro</mat-label>
+          <mat-select formControlName="tipoMovimiento">
+            <mat-option value="demo">Demo con Cliente</mat-option>
+            <mat-option value="qa_ok">QA Aprobado</mat-option>
+            <mat-option value="qa_bug">Bug Devuelto por QA</mat-option>
+            <mat-option value="documentacion">Manual / Docs de Uso</mat-option>
+            <mat-option value="traspaso">Pase de Área</mat-option>
+          </mat-select>
+        </mat-form-field>
+      </div>
+
+      <div class="row-2">
+        <mat-form-field appearance="outline">
+          <mat-label>Título del Hito / Nota*</mat-label>
+          <input matInput formControlName="titulo" placeholder="Ej. Demo v1.0 aprobada con el cliente" />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Avanzar Estado del Proyecto (opcional)</mat-label>
+          <mat-select formControlName="estadoProyectoResultante">
+            <mat-option value="">Mantener estado actual</mat-option>
+            <mat-option value="en_progreso">En Desarrollo</mat-option>
+            <mat-option value="testing">En Pruebas (QA)</mat-option>
+            <mat-option value="demo_cliente">En Demo con Cliente</mat-option>
+            <mat-option value="pago_final_pendiente">Demo Aprobada → A Cobros (Pago Final)</mat-option>
+            <mat-option value="entregado">Entregado</mat-option>
+          </mat-select>
+        </mat-form-field>
+      </div>
+
+      <mat-form-field appearance="outline" class="full-w">
+        <mat-label>URL de Demo / Entorno Staging (opcional)</mat-label>
+        <input matInput formControlName="linkDemo" placeholder="https://demo.wolftei.com.ar/..." />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="full-w">
+        <mat-label>Observaciones / Acuerdos / Resultado de Pruebas*</mat-label>
+        <textarea matInput rows="3" formControlName="observaciones"></textarea>
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="full-w">
+        <mat-label>Manual Operativo / Documentación de Uso (visible para Soporte Post-Venta)</mat-label>
+        <textarea
+          matInput
+          rows="3"
+          formControlName="manualUso"
+          placeholder="Explicá acá cómo usa la app el cliente final para que Soporte pueda evacuar dudas sin escalar..."
+        ></textarea>
+      </mat-form-field>
+
+      <button mat-flat-button color="primary" type="submit" [disabled]="guardando()">
+        <mat-icon>save</mat-icon> Guardar en Carpeta del Proyecto
+      </button>
+    </form>
+  </mat-card>
+
+  <mat-card class="bit-card">
+    <div class="bit-head">
+      <mat-icon>history_edu</mat-icon>
+      <div>
+        <h3>Bitácora Documental del Proyecto ({{ historial.length }})</h3>
+        <p>Historial trazable de entregas, demos y notas entre áreas.</p>
+      </div>
+    </div>
+
+    @if (proyecto?.manualUso) {
+      <div class="manual-box">
+        <strong>Manual Operativo Vigente (Para Soporte):</strong>
+        <p>{{ proyecto.manualUso }}</p>
+      </div>
+    }
+
+    @if (historial.length === 0) {
+      <p class="empty">Todavía no hay registros en la bitácora de este proyecto.</p>
+    } @else {
+      <div class="bit-timeline">
+        @for (item of historial; track item.id) {
+          <div class="bit-row">
+            <div class="bit-top">
+              <span class="route-pill">{{ item.areaOrigen }} → {{ item.areaDestino }}</span>
+              <small>{{ item.fechaIso | date: 'dd/MM/yyyy HH:mm' }} · {{ item.autorNombre }}</small>
+            </div>
+            <strong>{{ item.titulo }}</strong>
+            <p>{{ item.observaciones }}</p>
+            @if (item.linkDemo) {
+              <small class="demo-link">Demo: {{ item.linkDemo }}</small>
+            }
+          </div>
+        }
+      </div>
+    }
+  </mat-card>
+</div>

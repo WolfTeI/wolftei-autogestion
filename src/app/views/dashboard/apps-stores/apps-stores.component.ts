@@ -1,4 +1,4 @@
-import { Component, inject, NgZone, OnInit, OnDestroy, signal, computed } from '@angular/core';
+import { Component, effect, inject, NgZone, OnInit, OnDestroy, signal, computed } from '@angular/core';
 import { CommonModule, CurrencyPipe } from '@angular/common';
 import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
@@ -10,13 +10,8 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { Subscription } from 'rxjs';
 
-import {
-  AppsStoresService,
-  AppStoreItem,
-  ExtensionBridgeInfo,
-  PlataformaApp,
-  StoreMetadataPayload,
-} from '../../../service/apps-stores.service';
+import { AppsStoresService, AppStoreItem, ExtensionBridgeInfo, PlataformaApp, StoreMetadataPayload } from '../../../service/apps-stores.service';
+import { StatusBarService } from '../../../service/status-bar.service';
 import {
   RegistrarAppDialogComponent,
   RegistrarAppDialogData,
@@ -49,6 +44,26 @@ export class AppsStoresComponent implements OnInit, OnDestroy {
   private snackBar = inject(MatSnackBar);
   private dialog = inject(MatDialog);
   private ngZone = inject(NgZone);
+  private statusBar = inject(StatusBarService);
+
+  constructor() {
+    effect(() => {
+      const total = this.apps().length;
+      const dl = this.totalDescargas();
+      const bridge = this.bridgeInfo();
+      this.statusBar.setContexto([
+        { id: 'apps-cnt', label: 'Catálogo', value: `${total} apps`, icon: 'apps', tone: 'info' },
+        { id: 'apps-dl', label: 'Descargas', value: `${dl}`, icon: 'download', tone: 'ok' },
+        {
+          id: 'apps-bridge',
+          label: 'Extensión Chrome',
+          value: bridge?.active ? `:${bridge.port} Activo` : 'Sin puente',
+          icon: 'extension',
+          tone: bridge?.active ? 'ok' : 'neutral',
+        },
+      ]);
+    });
+  }
 
   private sub?: Subscription;
   private unlistenExtension?: () => void;

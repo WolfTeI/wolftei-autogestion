@@ -1,0 +1,194 @@
+<div class="win-panel-backdrop" (click)="cerrarPanel.emit()"></div>
+
+<aside class="win-panel-container" role="region" aria-label="Notificaciones y Calendario Rápido">
+  <!-- ── BLOQUE SUPERIOR: CENTRO DE NOTIFICACIONES ── -->
+  <section class="win-card notifications-card">
+    <div class="card-head">
+      <div class="head-title">
+        <span>Notificaciones</span>
+        @if (notificationService.notificaciones().length > 0) {
+          <span class="notif-count">{{ notificationService.notificaciones().length }}</span>
+        }
+      </div>
+      <div class="head-actions">
+        @if (notificationService.notificaciones().length > 0) {
+          <button
+            class="win-btn-chip"
+            type="button"
+            (click)="notificationService.borrarTodas()"
+            matTooltip="Limpiar todo el historial de alertas"
+          >
+            Borrar todo
+          </button>
+        }
+        <button
+          mat-icon-button
+          class="btn-close-panel"
+          type="button"
+          (click)="cerrarPanel.emit()"
+          matTooltip="Cerrar panel"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
+    </div>
+
+    <div class="notif-list">
+      @if (notificationService.notificaciones().length === 0) {
+        <div class="notif-empty">
+          <mat-icon>notifications_none</mat-icon>
+          <span>No hay notificaciones nuevas</span>
+          <small>Las aprobaciones, reseñas, cobros y vencimientos aparecerán aquí en vivo.</small>
+        </div>
+      } @else {
+        @for (n of notificationService.notificaciones(); track n.id) {
+          <div class="notif-item" [class.unread]="!n.leida">
+            <div class="notif-top">
+              <div class="notif-source">
+                <mat-icon>{{ n.icon || 'notifications' }}</mat-icon>
+                <span>WolfTeI Alertas</span>
+              </div>
+              <span class="notif-time">{{ n.createdAt | date: 'dd/MM HH:mm' }}</span>
+            </div>
+
+            <strong class="notif-title">{{ n.title }}</strong>
+            <p class="notif-body">{{ n.body }}</p>
+
+            <div class="notif-btns">
+              @if (n.ruta) {
+                <button class="win-btn-action" type="button" (click)="irANotificacion(n)">
+                  Ver detalle
+                </button>
+              }
+              <button
+                class="win-btn-action muted"
+                type="button"
+                (click)="notificationService.descartar(n.id)"
+              >
+                Descartar
+              </button>
+            </div>
+          </div>
+        }
+      }
+    </div>
+  </section>
+
+  <!-- ── BLOQUE INFERIOR: MINI CALENDARIO + LO AGENDADO ── -->
+  <section class="win-card calendar-card">
+    <div class="cal-top-bar">
+      <button
+        type="button"
+        class="today-title-btn"
+        (click)="abrirCalendarioCompleto()"
+        matTooltip="Abrir vista completa de Calendario & Agenda"
+      >
+        {{ cabeceraHoy() }}
+      </button>
+
+      <div class="cal-top-btns">
+        <button
+          type="button"
+          class="win-icon-square"
+          (click)="abrirCalendarioCompleto()"
+          matTooltip="Ampliar calendario completo"
+        >
+          <mat-icon>open_in_full</mat-icon>
+        </button>
+        <button
+          type="button"
+          class="win-icon-square"
+          (click)="calendarioExpandido.set(!calendarioExpandido())"
+          [matTooltip]="calendarioExpandido() ? 'Contraer calendario' : 'Expandir calendario'"
+        >
+          <mat-icon>{{ calendarioExpandido() ? 'expand_more' : 'expand_less' }}</mat-icon>
+        </button>
+      </div>
+    </div>
+
+    @if (calendarioExpandido()) {
+      <div class="month-nav-row">
+        <span class="month-label">{{ tituloMes() }}</span>
+        <div class="month-arrows">
+          <button type="button" class="win-arrow-btn" (click)="cambiarMes(-1)" matTooltip="Mes anterior">
+            <mat-icon>arrow_drop_up</mat-icon>
+          </button>
+          <button type="button" class="win-arrow-btn" (click)="cambiarMes(1)" matTooltip="Mes siguiente">
+            <mat-icon>arrow_drop_down</mat-icon>
+          </button>
+        </div>
+      </div>
+
+      <div class="mini-weekdays">
+        @for (d of diasCortos; track d) {
+          <span>{{ d }}</span>
+        }
+      </div>
+
+      <div class="mini-days-grid">
+        @for (dia of miniMatrizMes(); track dia.fechaStr) {
+          <button
+            type="button"
+            class="mini-day"
+            [class.other]="!dia.esMesActual"
+            [class.today]="dia.esHoy"
+            [class.selected]="fechaSeleccionada() === dia.fechaStr && !dia.esHoy"
+            [class.holiday]="dia.tieneFeriado"
+            (click)="seleccionarDia(dia.fechaStr)"
+          >
+            <span class="day-num">{{ dia.numeroDia }}</span>
+            <span class="day-dots">
+              @if (dia.tieneFeriado) {
+                <i class="dot-fer"></i>
+              }
+              @if (dia.tieneEvento) {
+                <i class="dot-ev"></i>
+              }
+            </span>
+          </button>
+        }
+      </div>
+
+      <!-- Lo agendado para el día seleccionado -->
+      <div class="day-agenda-box">
+        <div class="agenda-head">
+          <span>Agenda · {{ fechaSeleccionada() | date: 'dd/MM/yyyy' }}</span>
+          <div class="agenda-actions">
+            <button type="button" class="win-btn-chip" (click)="agendarEnDiaSeleccionado()">
+              + Agendar
+            </button>
+            <button
+              type="button"
+              class="win-btn-chip"
+              (click)="abrirCalendarioCompleto()"
+              matTooltip="Ir a Calendario completo"
+            >
+              Ver todo
+            </button>
+          </div>
+        </div>
+
+        @if (agendaDiaSeleccionado().length === 0) {
+          <p class="agenda-empty">Sin eventos ni feriados para este día.</p>
+        } @else {
+          <div class="agenda-items-list">
+            @for (item of agendaDiaSeleccionado(); track item.id) {
+              <div
+                class="agenda-item-row"
+                [style.borderLeftColor]="item.color"
+                [class.clickable]="!!item.proyectoId || !!item.eventoPropio"
+                (click)="abrirItemAgenda(item)"
+              >
+                <mat-icon [style.color]="item.color">{{ item.icono }}</mat-icon>
+                <div class="agenda-item-txt">
+                  <strong>{{ item.titulo }}</strong>
+                  <small>{{ item.subtitulo }}</small>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </div>
+    }
+  </section>
+</aside>

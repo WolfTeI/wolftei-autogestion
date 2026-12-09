@@ -1,4 +1,4 @@
-import { Component, inject, OnInit, OnDestroy, signal, computed, ChangeDetectorRef } from '@angular/core';
+import { Component, inject, Input, OnInit, OnDestroy, signal, computed, ChangeDetectorRef } from '@angular/core';
 import { CommonModule, CurrencyPipe, DatePipe } from '@angular/common';
 import { MatCardModule } from '@angular/material/card';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -27,6 +27,9 @@ import { ConfiguracionFiscalDialogComponent } from './configuracion-fiscal-dialo
 
 export interface CuentaPorCobrar {
   propuestaId: string;
+  proyectoId?: string;
+  proyectoStatus?: string;
+  ordenCobroTipo?: string;
   clientId?: string;
   clientName: string;
   projectTitle: string;
@@ -73,6 +76,7 @@ export interface ResenaCliente {
   styleUrl: './finanzas.component.scss',
 })
 export class FinanzasComponent implements OnInit, OnDestroy {
+  @Input() tabInicial = 0;
   private pagosService = inject(PagosService);
   private gastosService = inject(GastosService);
   private propuestasService = inject(PropuestasService);
@@ -162,6 +166,7 @@ export class FinanzasComponent implements OnInit, OnDestroy {
       (p) => p.status === 'aceptado' || p.status === 'en_desarrollo' || p.status === 'finalizado'
     );
     const pagosList = this.pagos();
+    const proysList = this.proyectos();
 
     return props.map((prop) => {
       const pagosDeProp = pagosList.filter((pg) => pg.propuestaId === prop.id);
@@ -170,8 +175,21 @@ export class FinanzasComponent implements OnInit, OnDestroy {
       const saldoPendiente = Math.max(0, totalAmount - totalCobrado);
       const porcentajeCobrado = totalAmount > 0 ? Math.round((totalCobrado / totalAmount) * 100) : 0;
 
+      const proy = proysList.find((pj) => pj.propuestaId === prop.id || pj.id === prop.id);
+      let ordenCobroTipo = 'Cuota / Saldo en Curso';
+      if (proy?.status === 'esperando_anticipo') {
+        ordenCobroTipo = 'Seña Inicial (Libera a Desarrollo)';
+      } else if (proy?.status === 'pago_final_pendiente') {
+        ordenCobroTipo = 'Saldo Final (Demo Aprobada → Entrega)';
+      } else if (proy?.status === 'demo_cliente') {
+        ordenCobroTipo = 'Demo con Cliente (Pre-Entrega)';
+      }
+
       return {
         propuestaId: prop.id || '',
+        proyectoId: proy?.id,
+        proyectoStatus: proy?.status,
+        ordenCobroTipo,
         clientId: prop.clientId,
         clientName: prop.clientPreviewName || 'Cliente',
         projectTitle: prop.title || 'Proyecto sin título',

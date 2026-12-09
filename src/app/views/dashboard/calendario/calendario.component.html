@@ -1,30 +1,13 @@
 <div class="calendario-container">
   <div class="calendario-header">
     <div class="header-titles">
-      <div class="title-with-badge">
-        <h1>Calendario & Agenda Interna</h1>
-        <span class="badge-cal">AGENDA SOBERANA WOLFTEI</span>
-      </div>
+      <h1>Calendario & Agenda Interna</h1>
       <p class="subtitle">
-        Cronograma de proyectos, reuniones propias y feriados de Argentina ({{ origenFeriadosTexto() }}).
+        Cronograma de proyectos, reuniones propias y feriados de Argentina.
       </p>
     </div>
 
     <div class="header-actions">
-      <button
-        mat-stroked-button
-        (click)="cargarFeriadosAnio(fechaVisualizada().getFullYear(), true)"
-        [disabled]="sincronizandoFeriados()"
-        [matTooltip]="'Sincronizar feriados oficiales ' + fechaVisualizada().getFullYear() + ' (' + origenFeriadosTexto() + ')'"
-      >
-        @if (sincronizandoFeriados()) {
-          <mat-spinner diameter="16" class="btn-spinner"></mat-spinner>
-        } @else {
-          <mat-icon>sync</mat-icon>
-        }
-        Feriados {{ fechaVisualizada().getFullYear() }}
-      </button>
-
       <button mat-stroked-button (click)="enviarRecordatorioWindows()" matTooltip="Emitir notificación local de escritorio con el próximo hito">
         <mat-icon style="color: #fbbf24;">notifications_active</mat-icon>
         Alerta
@@ -56,6 +39,19 @@
             <div class="month-selector">
               <h2>{{ tituloMes() }}</h2>
               <button mat-stroked-button class="btn-hoy" (click)="irAHoy()">Hoy</button>
+            </div>
+
+            <div class="scope-filters">
+              @for (f of filtrosDisponibles; track f.id) {
+                <button
+                  type="button"
+                  class="scope-pill"
+                  [class.active]="filtroTab() === f.id"
+                  (click)="filtroTab.set(f.id)"
+                >
+                  {{ f.label }}
+                </button>
+              }
             </div>
 
             <div class="nav-arrows">
@@ -117,14 +113,17 @@
                       [matTooltip]="
                         ev.tipoEtiqueta +
                         ' · ' +
-                        ev.proyectoTitulo +
-                        (dia.esFeriadoNacional && !ev.esEventoPropio ? ' ⚠️ Cae en feriado nacional' : '')
+                        ev.tituloPrincipal +
+                        ' (' +
+                        ev.ambitoEtiqueta +
+                        ')' +
+                        (dia.esFeriadoNacional && ev.ambito === 'proyecto' ? ' ⚠️ Cae en feriado nacional' : '')
                       "
                       (click)="abrirEventoOProyecto(ev, $event)"
                     >
                       <mat-icon class="pill-icon">{{ ev.icono }}</mat-icon>
-                      <span class="pill-title">{{ ev.proyectoTitulo }}</span>
-                      @if (dia.esFeriadoNacional && !ev.esEventoPropio) {
+                      <span class="pill-title">{{ ev.tituloPrincipal }}</span>
+                      @if (dia.esFeriadoNacional && ev.ambito === 'proyecto') {
                         <mat-icon class="warn-icon">warning</mat-icon>
                       }
                     </div>
@@ -174,12 +173,12 @@
                   </div>
 
                   <strong class="p-title" (click)="abrirEventoOProyecto(h)">
-                    {{ h.proyectoTitulo }}
+                    {{ h.tituloPrincipal }}
                   </strong>
 
                   <div class="p-cliente">
-                    <mat-icon>{{ h.esEventoPropio ? 'notes' : 'person' }}</mat-icon>
-                    <span>{{ h.clienteNombre }}</span>
+                    <mat-icon>{{ h.ambito === 'proyecto' ? 'business' : (h.ambito === 'global' ? 'public' : 'lock') }}</mat-icon>
+                    <span>{{ h.subtituloDetalle }}</span>
                   </div>
 
                   <div class="p-footer">

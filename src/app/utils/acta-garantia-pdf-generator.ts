@@ -2,6 +2,12 @@ import jsPDF from 'jspdf';
 import { obtenerFirmaActiva } from './firma-oficial';
 import { LOGO_WOLFTEI_BASE64 } from './logo-oficial';
 import { BRAND_CONFIG } from '../service/brand.service';
+import {
+  interpolarVariablesLegales,
+  obtenerPlantillaLegalVigente,
+  parsearBloquesClausulas,
+  PlantillaLegalResumida,
+} from './plantillas-legales.util';
 
 export interface ActaGarantiaData {
   proyectoTitulo: string;
@@ -15,10 +21,12 @@ export interface ActaGarantiaData {
 }
 
 /**
- * Genera y descarga el Acta Oficial de Entrega, Recepción y Garantía Técnica (30 días) en PDF.
- * Delimita responsabilidades de hosting y formaliza el inicio/fin del período de garantía.
+ * Construye el documento jsPDF del Acta Oficial de Entrega, Recepción y Garantía Técnica.
  */
-export function generateActaGarantiaPDF(data: ActaGarantiaData): void {
+export function buildActaGarantiaPdfDocument(
+  data: ActaGarantiaData,
+  plantillaOverride?: PlantillaLegalResumida | null
+): { doc: jsPDF; filename: string } {
   const {
     proyectoTitulo,
     clienteNombre,
@@ -128,53 +136,87 @@ export function generateActaGarantiaPDF(data: ActaGarantiaData): void {
 
   y += 30;
 
-  // ── 1. Declaración de Entrega y Recepción ──
-  doc.setFontSize(9.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(15, 23, 42);
-  doc.text('1. Declaración de Entrega y Conformidad Operativa', marginLeft, y);
+  const plantillaActa = plantillaOverride ?? obtenerPlantillaLegalVigente('ACTA_GARANTIA');
+  if (plantillaActa) {
+    const texto = interpolarVariablesLegales(plantillaActa.contenidoMarkdown, {
+      CLIENTE_NOMBRE: clienteNombre,
+      CLIENTE_CUIT: clienteCuit,
+      PROYECTO_TITULO: proyectoTitulo,
+      PROVEEDOR_INFRA: proveedorInfra,
+      CUENTA_INFRA: cuentaInfra,
+      DOMINIO: dominio,
+      GARANTIA_DIAS: garantiaDias,
+      FECHA_ENTREGA: fechaInicioStr,
+      FECHA_FIN_GARANTIA: fechaFinStr,
+    });
 
-  y += 5;
-  doc.setFontSize(8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(51, 65, 85);
-  const textoP1 =
-    'EL PRESTADOR hace entrega formal a EL CLIENTE de los entregables acordados, el despliegue operativo en entorno de producción y las credenciales de administración. EL CLIENTE manifiesta haber verificado la correcta operatividad de las funcionalidades y otorga su plena conformidad técnica.';
-  doc.text(textoP1, marginLeft, y, { maxWidth, align: 'justify' });
+    for (const bloque of parsearBloquesClausulas(texto)) {
+      if (y > 245) {
+        doc.addPage();
+        y = 20;
+      }
+      doc.setFontSize(9.5);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(15, 23, 42);
+      doc.text(bloque.titulo, marginLeft, y);
+      y += 5;
 
-  y += 15;
+      doc.setFontSize(8);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(51, 65, 85);
+      const lineas = doc.splitTextToSize(bloque.cuerpo, maxWidth);
+      doc.text(lineas, marginLeft, y);
+      y += lineas.length * 4 + 6;
+    }
+  } else {
+    // ── 1. Declaración de Entrega y Recepción ──
+    doc.setFontSize(9.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text('1. Declaración de Entrega y Conformidad Operativa', marginLeft, y);
 
-  // ── 2. Detalle de Infraestructura y Traspaso ──
-  doc.setFontSize(9.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(15, 23, 42);
-  doc.text('2. Detalle de Infraestructura y Deslinde de Custodia', marginLeft, y);
+    y += 5;
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(51, 65, 85);
+    const textoP1 =
+      'EL PRESTADOR hace entrega formal a EL CLIENTE de los entregables acordados, el despliegue operativo en entorno de producción y las credenciales de administración. EL CLIENTE manifiesta haber verificado la correcta operatividad de las funcionalidades y otorga su plena conformidad técnica.';
+    doc.text(textoP1, marginLeft, y, { maxWidth, align: 'justify' });
 
-  y += 5;
-  const textoP2 =
-    `• Proveedor de Infraestructura / Servidor: ${proveedorInfra}\n` +
-    `• Identificador de Cuenta / Acceso: ${cuentaInfra}\n` +
-    `• Dominio Web Asociado: ${dominio}\n` +
-    '• Responsabilidad de Renovación: EL CLIENTE asume la titularidad y custodia exclusiva de la infraestructura a partir de la firma de la presente, siendo el único responsable de asociar su propio medio de pago para garantizar la continuidad del servicio tras el vencimiento del período inicial.';
-  doc.text(textoP2, marginLeft, y, { maxWidth });
+    y += 15;
 
-  y += 24;
+    // ── 2. Detalle de Infraestructura y Traspaso ──
+    doc.setFontSize(9.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text('2. Detalle de Infraestructura y Deslinde de Custodia', marginLeft, y);
 
-  // ── 3. Términos de la Garantía Técnica (30 Días) ──
-  doc.setFontSize(9.5);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(15, 23, 42);
-  doc.text(`3. Términos de la Garantía Técnica (${garantiaDias} Días Corridos)`, marginLeft, y);
+    y += 5;
+    const textoP2 =
+      `• Proveedor de Infraestructura / Servidor: ${proveedorInfra}\n` +
+      `• Identificador de Cuenta / Acceso: ${cuentaInfra}\n` +
+      `• Dominio Web Asociado: ${dominio}\n` +
+      '• Responsabilidad de Renovación: EL CLIENTE asume la titularidad y custodia exclusiva de la infraestructura a partir de la firma de la presente, siendo el único responsable de asociar su propio medio de pago para garantizar la continuidad del servicio tras el vencimiento del período inicial.';
+    doc.text(textoP2, marginLeft, y, { maxWidth });
 
-  y += 5;
-  const textoP3 =
-    `1. Vigencia: Desde el ${fechaInicioStr} hasta el ${fechaFinStr} inclusive (${garantiaDias} días corridos).\n` +
-    '2. Cobertura: Corrección sin cargo de fallos lógicos o desvíos funcionales (bugs) atribuibles al código fuente entregado y dentro del alcance originalmente aprobado.\n' +
-    '3. Exclusiones: Modificaciones o manipulaciones realizadas por EL CLIENTE o terceros no autorizados; caídas de APIs externas o infraestructura; nuevas funcionalidades o cambios de diseño estético fuera de alcance.\n' +
-    '4. Finalización: Concluido el plazo de garantía, cualquier tarea evolutiva o de mantenimiento se cotizará bajo un nuevo presupuesto o abono mensual independiente.';
-  doc.text(textoP3, marginLeft, y, { maxWidth });
+    y += 24;
 
-  y += 28;
+    // ── 3. Términos de la Garantía Técnica (30 Días) ──
+    doc.setFontSize(9.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text(`3. Términos de la Garantía Técnica (${garantiaDias} Días Corridos)`, marginLeft, y);
+
+    y += 5;
+    const textoP3 =
+      `1. Vigencia: Desde el ${fechaInicioStr} hasta el ${fechaFinStr} inclusive (${garantiaDias} días corridos).\n` +
+      '2. Cobertura: Corrección sin cargo de fallos lógicos o desvíos funcionales (bugs) atribuibles al código fuente entregado y dentro del alcance originalmente aprobado.\n' +
+      '3. Exclusiones: Modificaciones o manipulaciones realizadas por EL CLIENTE o terceros no autorizados; caídas de APIs externas o infraestructura; nuevas funcionalidades o cambios de diseño estético fuera de alcance.\n' +
+      '4. Finalización: Concluido el plazo de garantía, cualquier tarea evolutiva o de mantenimiento se cotizará bajo un nuevo presupuesto o abono mensual independiente.';
+    doc.text(textoP3, marginLeft, y, { maxWidth });
+
+    y += 28;
+  }
 
   // ── Cuadro de Firmas ──
   doc.setDrawColor(203, 213, 225);
@@ -226,7 +268,14 @@ export function generateActaGarantiaPDF(data: ActaGarantiaData): void {
     { align: 'center' }
   );
 
-  // Guardar y descargar PDF
   const nombreArchivo = `Acta_Garantia_${proyectoTitulo.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`;
-  doc.save(nombreArchivo);
+  return { doc, filename: nombreArchivo };
+}
+
+export function generateActaGarantiaPDF(
+  data: ActaGarantiaData,
+  plantillaOverride?: PlantillaLegalResumida | null
+): void {
+  const { doc, filename } = buildActaGarantiaPdfDocument(data, plantillaOverride);
+  doc.save(filename);
 }

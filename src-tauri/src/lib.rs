@@ -1,8 +1,14 @@
 #![allow(linker_messages)]
 
 mod calendar_holidays;
+mod commands;
+mod core;
+mod database;
 mod extension_bridge;
+mod models;
 mod store_metadata;
+
+use crate::core::estado_backend::BackendState;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -108,6 +114,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
+        .manage(BackendState::nuevo())
         .setup(|app| {
             // Iniciar receptor HTTP local seguro para sincronización con la extensión de Chrome
             let bridge_state = extension_bridge::iniciar_puente_extension(app.handle());
@@ -166,6 +173,99 @@ pub fn run() {
             extension_bridge::get_extension_bridge_info,
             extension_bridge::regenerate_extension_token,
             extension_bridge::consume_last_extension_payload,
+            commands::sesion::sincronizar_sesion_backend,
+            commands::sesion::obtener_sesion_backend,
+            commands::sesion::cerrar_sesion_backend,
+            commands::sesion::evaluar_acceso_backend,
+            commands::agenda::listar_eventos_calendario,
+            commands::agenda::crear_evento_calendario,
+            commands::agenda::actualizar_evento_calendario,
+            commands::agenda::eliminar_evento_calendario,
+            commands::agenda::actualizar_hito_proyecto,
+            commands::agenda::obtener_feriados_calendario,
+            commands::clientes::listar_clientes_backend,
+            commands::clientes::obtener_cliente_backend,
+            commands::clientes::crear_cliente_backend,
+            commands::clientes::actualizar_cliente_backend,
+            commands::clientes::eliminar_cliente_backend,
+            commands::clientes::agregar_servicio_soporte_backend,
+            commands::clientes::mutar_servicio_soporte_backend,
+            commands::proyectos::listar_proyectos_backend,
+            commands::proyectos::listar_proyectos_cliente_backend,
+            commands::proyectos::obtener_proyecto_backend,
+            commands::proyectos::crear_proyecto_backend,
+            commands::proyectos::actualizar_proyecto_backend,
+            commands::proyectos::crear_evolucion_proyecto_backend,
+            commands::proyectos::eliminar_proyecto_backend,
+            commands::proyectos_ciclo::generar_link_encuesta_backend,
+            commands::proyectos_ciclo::alternar_publicacion_resena_backend,
+            commands::proyectos_ciclo::archivar_proyecto_backend,
+            commands::proyectos_ciclo::verificar_y_archivar_entregados_backend,
+            commands::proyectos_sync::crear_o_obtener_proyecto_propuesta_backend,
+            commands::proyectos_sync::auto_heal_proyectos_pagos_backend,
+            commands::proyectos_sync::sincronizar_vitrina_backend,
+            commands::organizacion::listar_estructura_organizacion,
+            commands::organizacion::guardar_departamento_backend,
+            commands::organizacion::guardar_area_backend,
+            commands::organizacion::crear_usuario_organizacion_backend,
+            commands::organizacion::actualizar_usuario_organizacion_backend,
+            commands::desarrollo::listar_tableros_proyecto_backend,
+            commands::desarrollo_sprints::crear_sprint_backend,
+            commands::desarrollo_sprints::cambiar_estado_sprint_backend,
+            commands::desarrollo::crear_tarea_desarrollo_backend,
+            commands::desarrollo::mover_tarea_desarrollo_backend,
+            commands::desarrollo::eliminar_tarea_desarrollo_backend,
+            commands::finanzas::listar_pagos_backend,
+            commands::finanzas::listar_pagos_por_campo_backend,
+            commands::finanzas::registrar_pago_backend,
+            commands::finanzas::eliminar_pago_backend,
+            commands::finanzas::auto_sanar_pagos_huerfanos_backend,
+            commands::finanzas::listar_gastos_backend,
+            commands::finanzas::registrar_gasto_backend,
+            commands::finanzas::eliminar_gasto_backend,
+            commands::fiscal::obtener_fiscal_backend,
+            commands::fiscal::guardar_fiscal_backend,
+            commands::comercial::listar_propuestas_backend,
+            commands::comercial::obtener_propuesta_backend,
+            commands::comercial::obtener_propuesta_token_backend,
+            commands::comercial::crear_propuesta_backend,
+            commands::comercial::actualizar_propuesta_backend,
+            commands::comercial::eliminar_propuesta_backend,
+            commands::comercial::aceptar_propuesta_backend,
+            commands::informes::listar_informes_backend,
+            commands::informes::obtener_informe_backend,
+            commands::informes::obtener_informe_token_backend,
+            commands::informes::crear_informe_backend,
+            commands::informes::actualizar_informe_backend,
+            commands::informes::eliminar_informe_backend,
+            commands::contacto::listar_mensajes_backend,
+            commands::contacto::enviar_mensaje_backend,
+            commands::contacto::eliminar_mensaje_backend,
+            commands::tiendas::listar_apps_stores_backend,
+            commands::tiendas::crear_app_store_backend,
+            commands::tiendas::actualizar_app_store_backend,
+            commands::tiendas::eliminar_app_store_backend,
+            commands::tiendas::obtener_settings_global_backend,
+            commands::tiendas::actualizar_settings_global_backend,
+            commands::legales::listar_plantillas_legales_backend,
+            commands::legales::guardar_plantilla_legal_backend,
+            commands::legales::buscar_dossiers_legales_backend,
+            commands::legales::registrar_firma_presencial_backend,
+            commands::legales::actualizar_estado_documento_legal_backend,
+            commands::flujo::obtener_catalogo_costos_terceros_backend,
+            commands::flujo::listar_estimaciones_backend,
+            commands::flujo::crear_estimacion_ventas_backend,
+            commands::flujo::cotizar_estimacion_arquitectura_backend,
+            commands::flujo::convertir_estimacion_a_propuesta_backend,
+            commands::flujo_operaciones::registrar_hito_bitacora_proyecto_backend,
+            commands::flujo_operaciones::derivar_ticket_soporte_backend,
+            commands::flujo_config::listar_blacklist_comercial_backend,
+            commands::flujo_config::guardar_item_blacklist_backend,
+            commands::flujo_config::eliminar_item_blacklist_backend,
+            commands::flujo_config::listar_plantillas_propuesta_backend,
+            commands::flujo_config::guardar_plantilla_propuesta_backend,
+            commands::flujo_config::eliminar_plantilla_propuesta_backend,
+            commands::flujo_config::crear_propuesta_rapida_plantilla_backend,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

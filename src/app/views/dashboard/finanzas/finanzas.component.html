@@ -28,7 +28,7 @@
       <p>Cargando información contable y reseñas...</p>
     </div>
   } @else {
-    <mat-tab-group animationDuration="200ms" class="custom-tabs">
+    <mat-tab-group [selectedIndex]="tabInicial" animationDuration="200ms" class="custom-tabs">
       
       <!-- ── TAB 1: COBRANZAS Y CUENTAS CORRIENTES ── -->
       <mat-tab>
@@ -114,6 +114,11 @@
                     <th mat-header-cell *matHeaderCellDef>Proyecto / Propuesta</th>
                     <td mat-cell *matCellDef="let c">
                       <span class="project-title">{{ c.projectTitle }}</span>
+                      @if (c.ordenCobroTipo) {
+                        <div style="font-size: 0.72rem; color: #eab308; margin-top: 2px;">
+                          {{ c.ordenCobroTipo }}
+                        </div>
+                      }
                     </td>
                   </ng-container>
 

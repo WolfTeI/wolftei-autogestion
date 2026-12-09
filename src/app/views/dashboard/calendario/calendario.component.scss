@@ -13,29 +13,12 @@
   flex-wrap: wrap;
 
   .header-titles {
-    .title-with-badge {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-
-      h1 {
-        margin: 0;
-        font-size: 1.85rem;
-        font-weight: 700;
-        color: #f1f5f9;
-        letter-spacing: -0.02em;
-      }
-
-      .badge-cal {
-        background: rgba(56, 189, 248, 0.15);
-        color: #38bdf8;
-        border: 1px solid rgba(56, 189, 248, 0.3);
-        font-size: 0.68rem;
-        font-weight: 700;
-        padding: 3px 8px;
-        border-radius: 9999px;
-        letter-spacing: 0.08em;
-      }
+    h1 {
+      margin: 0;
+      font-size: 1.85rem;
+      font-weight: 700;
+      color: #f1f5f9;
+      letter-spacing: -0.02em;
     }
 
     .subtitle {
@@ -49,11 +32,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-
-    .btn-spinner {
-      display: inline-block;
-      margin-right: 6px;
-    }
   }
 }
 
@@ -98,7 +76,38 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-bottom: 20px;
+
+  .scope-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .scope-pill {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: #94a3b8;
+    border-radius: 999px;
+    padding: 4px 11px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+
+    &:hover {
+      color: #f8fafc;
+      border-color: rgba(56, 189, 248, 0.35);
+    }
+
+    &.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+    }
+  }
 
   .month-selector {
     display: flex;

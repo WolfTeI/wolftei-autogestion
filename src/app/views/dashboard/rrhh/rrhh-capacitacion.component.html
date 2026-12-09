@@ -1,0 +1,46 @@
+<div class="cap-shell">
+  <div class="cap-top">
+    <div class="filter-bar">
+      @for (f of filtros; track f.id) {
+        <button
+          type="button"
+          class="filter-pill"
+          [class.active]="filtroDepto() === f.id"
+          (click)="filtroDepto.set(f.id)"
+        >
+          {{ f.label }}
+        </button>
+      }
+    </div>
+
+    <div class="progress-badge">
+      <mat-icon>verified</mat-icon>
+      <span>{{ completados().size }} / {{ totalModulos() }} módulos completados</span>
+    </div>
+  </div>
+
+  <div class="plans-grid">
+    @for (plan of planesVisibles(); track plan.id) {
+      <mat-card class="plan-card">
+        <div class="plan-head">
+          <span class="dept-chip">{{ plan.departamentoNombre }}</span>
+          <h2>{{ plan.titulo }}</h2>
+          <p>{{ plan.resumen }}</p>
+        </div>
+
+        <div class="modules-list">
+          @for (mod of plan.modulos; track mod; let idx = $index) {
+            <label class="module-item">
+              <mat-checkbox
+                [checked]="estaCompletado(plan.id + '-' + idx)"
+                (change)="toggleModulo(plan.id + '-' + idx)"
+              >
+                <span>{{ mod }}</span>
+              </mat-checkbox>
+            </label>
+          }
+        </div>
+      </mat-card>
+    }
+  </div>
+</div>

@@ -1,137 +1,119 @@
+<div class="dashboard-shell">
 <mat-drawer-container class="dashboard-container" autosize>
   <mat-drawer #drawer mode="side" opened="true" class="dashboard-sidebar">
     <div class="sidebar-header">
-      <img src="assets/Lobo_Blanco.webp" alt="Admin" class="logo" />
-      <span>Admin Panel</span>
+      <img src="assets/Lobo_Blanco.webp" alt="WolfTeI" class="logo" />
+      <div class="brand-stack">
+        <span class="brand-title">WolfTeI</span>
+        <span class="brand-sub dept-hud-badge" [style.color]="themeService.temaActivo().textAccent">
+          {{ themeService.infoArea()?.nombre || themeService.temaActivo().nombreCorto }}
+        </span>
+      </div>
     </div>
 
-    <mat-nav-list>
-      <a
-        mat-list-item
-        routerLink="/dashboard"
-        routerLinkActive="active"
-        [routerLinkActiveOptions]="{ exact: true }"
-      >
-        <mat-icon matListItemIcon>dashboard</mat-icon>
-        <span matListItemTitle>Resumen</span>
-      </a>
+    <div class="sidebar-nav-scroll">
+      @if (authService.esTransversal()) {
+        <div class="nav-section-label">DIRECCIÓN GLOBAL</div>
+        <mat-nav-list class="compact-nav">
+          <a
+            mat-list-item
+            routerLink="/dashboard"
+            routerLinkActive="active"
+            [routerLinkActiveOptions]="{ exact: true }"
+          >
+            <mat-icon matListItemIcon>dashboard</mat-icon>
+            <span matListItemTitle>Resumen Ejecutivo</span>
+          </a>
+        </mat-nav-list>
+      }
 
-      <a
-        mat-list-item
-        routerLink="/dashboard/contacts"
-        routerLinkActive="active"
-      >
-        <mat-icon matListItemIcon>mail</mat-icon>
-        <span matListItemTitle>Mensajes</span>
-      </a>
+      <div class="nav-section-label">
+        {{ authService.esTransversal() ? 'DEPARTAMENTOS Y ÁREAS' : 'MI ESPACIO DE TRABAJO' }}
+      </div>
 
-      <a
-        mat-list-item
-        routerLink="/dashboard/informes"
-        routerLinkActive="active"
-      >
-        <mat-icon matListItemIcon>assignment</mat-icon>
-        <span matListItemTitle>Informes Técnicos</span>
-      </a>
+      <div class="dept-accordion-list">
+        @for (depto of menuDepartamentos(); track depto.id) {
+          <section
+            class="dept-group"
+            [class.is-active-dept]="themeService.departamentoActivo() === depto.id"
+            [class.is-expanded-dept]="esDeptoExpandido(depto)"
+            [style.--group-accent]="depto.accent"
+            [style.--group-secondary]="depto.secondary"
+          >
+            <button
+              type="button"
+              class="dept-header-btn"
+              (click)="toggleDepartamento(depto.id)"
+              [attr.aria-expanded]="esDeptoExpandido(depto)"
+            >
+              <span class="dept-dot" [style.background]="depto.accent"></span>
+              <mat-icon class="dept-icon" [style.color]="depto.accent">{{ depto.icono }}</mat-icon>
+              <div class="dept-title-col">
+                <span class="dept-name">{{ depto.nombre }}</span>
+                <span class="dept-style-tag">{{ depto.etiquetaEstetica }}</span>
+              </div>
+              @if (authService.esTransversal()) {
+                <mat-icon class="dept-chevron">
+                  {{ esDeptoExpandido(depto) ? 'expand_more' : 'chevron_right' }}
+                </mat-icon>
+              }
+            </button>
 
-      <a
-        mat-list-item
-        routerLink="/dashboard/propuestas"
-        routerLinkActive="active"
-      >
-        <mat-icon matListItemIcon>request_quote</mat-icon>
-        <span matListItemTitle>Presupuestos</span>
-      </a>
-
-      <a
-        mat-list-item
-        routerLink="/dashboard/clientes"
-        routerLinkActive="active"
-      >
-        <mat-icon matListItemIcon>group</mat-icon>
-        <span matListItemTitle>Clientes</span>
-      </a>
-
-      <a
-        mat-list-item
-        routerLink="/dashboard/proyectos"
-        routerLinkActive="active"
-      >
-        <mat-icon matListItemIcon>account_tree</mat-icon>
-        <span matListItemTitle>Proyectos</span>
-      </a>
-
-      <a
-        mat-list-item
-        routerLink="/dashboard/calendario"
-        routerLinkActive="active"
-      >
-        <mat-icon matListItemIcon>calendar_month</mat-icon>
-        <span matListItemTitle>Calendario</span>
-      </a>
-
-      <a
-        mat-list-item
-        routerLink="/dashboard/finanzas"
-        routerLinkActive="active"
-      >
-        <mat-icon matListItemIcon>payments</mat-icon>
-        <span matListItemTitle>Finanzas</span>
-      </a>
-
-      <a
-        mat-list-item
-        routerLink="/dashboard/apps-stores"
-        routerLinkActive="active"
-      >
-        <mat-icon matListItemIcon>storefront</mat-icon>
-        <span matListItemTitle>Apps & Tiendas</span>
-      </a>
-
-      <a
-        mat-list-item
-        routerLink="/dashboard/historico"
-        routerLinkActive="active"
-      >
-        <mat-icon matListItemIcon>inventory_2</mat-icon>
-        <span matListItemTitle>Histórico</span>
-      </a>
-    </mat-nav-list>
-
-    <div class="sidebar-footer">
-      <button
-        mat-button
-        (click)="toggleAutostart()"
-        [title]="autostartService.autostartEnabled() ? 'Inicio automático con Windows activado' : 'Inicio con Windows desactivado'"
-      >
-        <mat-icon [style.color]="autostartService.autostartEnabled() ? '#10b981' : '#94a3b8'">
-          {{ autostartService.autostartEnabled() ? 'check_circle' : 'radio_button_unchecked' }}
-        </mat-icon>
-        Iniciar con Windows
-      </button>
-      <button mat-button (click)="buscarActualizacionesManual()" title="Buscar actualizaciones de la aplicación">
-        <mat-icon>system_update</mat-icon>
-        Buscar Actualizaciones
-      </button>
-      <button mat-button (click)="openChangePassword()">
-        <mat-icon>lock_reset</mat-icon>
-        Cambiar Clave
-      </button>
-      <button mat-button color="warn" (click)="logout()">
-        <mat-icon>logout</mat-icon>
-        Cerrar Sesión
-      </button>
+            @if (esDeptoExpandido(depto)) {
+              <mat-nav-list class="area-sublist">
+                @for (area of depto.areas; track area.id) {
+                  <a
+                    mat-list-item
+                    [routerLink]="area.ruta"
+                    routerLinkActive="active"
+                    class="area-nav-item"
+                  >
+                    <mat-icon matListItemIcon>{{ area.icono }}</mat-icon>
+                    <span matListItemTitle>{{ area.nombre }}</span>
+                  </a>
+                }
+              </mat-nav-list>
+            }
+          </section>
+        }
+      </div>
     </div>
   </mat-drawer>
 
   <mat-drawer-content class="dashboard-content">
-    <mat-toolbar color="primary" class="dashboard-toolbar">
+    <mat-toolbar class="dashboard-toolbar">
       <button mat-icon-button (click)="drawer.toggle()">
         <mat-icon>menu</mat-icon>
       </button>
-      <span>Dashboard</span>
+
+      <div class="toolbar-context-pill">
+        <mat-icon class="pill-icon" [style.color]="themeService.temaActivo().accent">
+          {{ themeService.temaActivo().icono }}
+        </mat-icon>
+        <span class="pill-dept">{{ themeService.temaActivo().nombreCorto }}</span>
+        @if (themeService.infoArea(); as area) {
+          <span class="pill-sep">/</span>
+          <span class="pill-area">{{ area.nombre }}</span>
+        }
+        <span
+          class="pill-mode dept-hud-badge"
+          [style.border-color]="themeService.temaActivo().borderAccent"
+          [style.color]="themeService.temaActivo().textAccent"
+        >
+          {{ themeService.temaActivo().etiquetaEstetica }}
+        </span>
+      </div>
+
       <span class="spacer"></span>
-      <span class="username">Admin</span>
+
+      @if (authService.currentUser(); as u) {
+        <span class="username" [matTooltip]="'Departamento: ' + (u.departamentoId || 'Transversal') + ' | Rol: ' + u.role">
+          <strong>{{ u.nombreCompleto || u.username }}</strong>
+          <span class="role-chip">{{ u.role | uppercase }}</span>
+        </span>
+      } @else {
+        <span class="username">Admin</span>
+      }
     </mat-toolbar>
 
     <div class="content-wrapper">
@@ -139,3 +121,67 @@
     </div>
   </mat-drawer-content>
 </mat-drawer-container>
+
+  <!-- ── BARRA DE ESTADO GLOBAL ESTILO WINDOWS EN FOOTER (ANCHO COMPLETO FIJO) ── -->
+  <footer class="global-status-bar">
+    <div class="status-left">
+      <span class="status-section-pill">
+        <mat-icon [style.color]="themeService.temaActivo().accent">{{ statusBar.seccionActual().icon }}</mat-icon>
+        <strong>{{ statusBar.seccionActual().titulo }}</strong>
+      </span>
+
+      @for (item of statusBar.itemsContexto(); track item.id) {
+        <span
+          class="status-context-item"
+          [class]="'tone-' + (item.tone || 'neutral')"
+          [matTooltip]="item.tooltip || ''"
+        >
+          @if (item.icon) {
+            <mat-icon>{{ item.icon }}</mat-icon>
+          }
+          <span class="ctx-lbl">{{ item.label }}:</span>
+          <strong class="ctx-val">{{ item.value }}</strong>
+        </span>
+      }
+    </div>
+
+    <div class="status-right">
+      <button
+        type="button"
+        class="status-gear-btn"
+        (click)="abrirConfiguracionSistema()"
+        matTooltip="Sistema y Cuenta (Autostart, Actualizaciones, Clave y Sesión)"
+      >
+        <mat-icon>settings</mat-icon>
+      </button>
+
+      <button
+        type="button"
+        class="status-tray-btn"
+        [class.active]="panelAgendaAbierto()"
+        (click)="togglePanelAgenda()"
+        matTooltip="Abrir centro de notificaciones y calendario rápido"
+      >
+        <div class="tray-clock">
+          <span class="clock-time">{{ ahora() | date: 'HH:mm' }}</span>
+          <span class="clock-date">{{ ahora() | date: 'dd/MM/yyyy' }}</span>
+        </div>
+
+        <span class="tray-bell-wrap">
+          <mat-icon>{{ notificationService.noLeidas() > 0 ? 'notifications_active' : 'notifications_none' }}</mat-icon>
+          @if (notificationService.noLeidas() > 0) {
+            <span class="tray-badge" [style.background]="themeService.temaActivo().accent">
+              {{ notificationService.noLeidas() }}
+            </span>
+          }
+        </span>
+      </button>
+    </div>
+  </footer>
+
+  @if (panelAgendaAbierto()) {
+    <app-agenda-notifications-panel
+      (cerrarPanel)="panelAgendaAbierto.set(false)"
+    ></app-agenda-notifications-panel>
+  }
+</div>

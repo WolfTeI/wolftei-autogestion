@@ -227,38 +227,141 @@
               </p>
             </div>
 
-            <!-- Cronograma de Hitos y Entregas (Windows Calendar) -->
+            <!-- Cronograma de Hitos, Citas y Entregas -->
             <div class="info-card">
-              <div class="card-title" style="justify-content: space-between">
+              <div class="card-title" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
                 <div style="display: flex; align-items: center; gap: 8px">
                   <mat-icon style="color: #38bdf8">event</mat-icon>
-                  <span>Cronograma de Hitos y Entregas</span>
+                  <span>Cronograma de Hitos, Citas & Entregas</span>
                 </div>
-                <button mat-stroked-button color="primary" (click)="exportarHitosICS()">
-                  <mat-icon>calendar_month</mat-icon> Exportar a Calendario Windows (.ics)
-                </button>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px">
+                  <button mat-stroked-button (click)="editandoHitos.set(!editandoHitos())">
+                    <mat-icon>{{ editandoHitos() ? 'check' : 'edit_calendar' }}</mat-icon>
+                    {{ editandoHitos() ? 'Listo' : 'Mover Fechas' }}
+                  </button>
+                  <button mat-stroked-button color="primary" (click)="abrirAgendarCitaProyecto()">
+                    <mat-icon>add_circle_outline</mat-icon> Agendar Cita / Entrega
+                  </button>
+                  <button mat-stroked-button (click)="exportarHitosICS()">
+                    <mat-icon>download</mat-icon> Exportar (.ics)
+                  </button>
+                </div>
               </div>
 
               <div class="hitos-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 14px;">
                 <div class="hito-box" style="background: rgba(15, 23, 42, 0.6); padding: 12px 14px; border-radius: 8px; border-left: 3px solid #f59e0b;">
                   <span style="font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; font-weight: 700; display: block;">Vista Previa / Wireframe</span>
-                  <strong style="color: #f8fafc; font-size: 0.95rem; margin-top: 4px; display: block;">{{ p.fechaVistaPrevia || 'Sin programar' }}</strong>
+                  @if (editandoHitos()) {
+                    <input
+                      type="date"
+                      class="hito-date-input"
+                      [value]="p.fechaVistaPrevia || ''"
+                      (change)="actualizarFechaHito('fechaVistaPrevia', $any($event.target).value)"
+                    />
+                  } @else {
+                    <strong style="color: #f8fafc; font-size: 0.95rem; margin-top: 4px; display: block;">{{ p.fechaVistaPrevia || 'Sin programar' }}</strong>
+                  }
                 </div>
 
                 <div class="hito-box" style="background: rgba(15, 23, 42, 0.6); padding: 12px 14px; border-radius: 8px; border-left: 3px solid #8b5cf6;">
                   <span style="font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; font-weight: 700; display: block;">Demo de Avance</span>
-                  <strong style="color: #f8fafc; font-size: 0.95rem; margin-top: 4px; display: block;">{{ p.fechaDemo || 'Sin programar' }}</strong>
+                  @if (editandoHitos()) {
+                    <input
+                      type="date"
+                      class="hito-date-input"
+                      [value]="p.fechaDemo || ''"
+                      (change)="actualizarFechaHito('fechaDemo', $any($event.target).value)"
+                    />
+                  } @else {
+                    <strong style="color: #f8fafc; font-size: 0.95rem; margin-top: 4px; display: block;">{{ p.fechaDemo || 'Sin programar' }}</strong>
+                  }
                 </div>
 
                 <div class="hito-box" style="background: rgba(15, 23, 42, 0.6); padding: 12px 14px; border-radius: 8px; border-left: 3px solid #3b82f6;">
                   <span style="font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; font-weight: 700; display: block;">Entrega de MVP</span>
-                  <strong style="color: #f8fafc; font-size: 0.95rem; margin-top: 4px; display: block;">{{ p.fechaMvp || 'Sin programar' }}</strong>
+                  @if (editandoHitos()) {
+                    <input
+                      type="date"
+                      class="hito-date-input"
+                      [value]="p.fechaMvp || ''"
+                      (change)="actualizarFechaHito('fechaMvp', $any($event.target).value)"
+                    />
+                  } @else {
+                    <strong style="color: #f8fafc; font-size: 0.95rem; margin-top: 4px; display: block;">{{ p.fechaMvp || 'Sin programar' }}</strong>
+                  }
                 </div>
 
                 <div class="hito-box" style="background: rgba(15, 23, 42, 0.6); padding: 12px 14px; border-radius: 8px; border-left: 3px solid #10b981;">
                   <span style="font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; font-weight: 700; display: block;">Puesta en Producción</span>
-                  <strong style="color: #f8fafc; font-size: 0.95rem; margin-top: 4px; display: block;">{{ p.fechaEntrega || p.endDate || 'Sin programar' }}</strong>
+                  @if (editandoHitos()) {
+                    <input
+                      type="date"
+                      class="hito-date-input"
+                      [value]="p.fechaEntrega || p.endDate || ''"
+                      (change)="actualizarFechaHito('fechaEntrega', $any($event.target).value)"
+                    />
+                  } @else {
+                    <strong style="color: #f8fafc; font-size: 0.95rem; margin-top: 4px; display: block;">{{ p.fechaEntrega || p.endDate || 'Sin programar' }}</strong>
+                  }
                 </div>
+              </div>
+
+              <!-- Citas, reuniones y entregas puntuales del proyecto -->
+              <div class="project-events-block">
+                <div class="pe-header">
+                  <span>Citas con el Cliente & Recordatorios del Proyecto</span>
+                  <small>{{ eventosProyecto().length }} agendado(s)</small>
+                </div>
+
+                @if (eventosProyecto().length === 0) {
+                  <p class="pe-empty">
+                    Todavía no hay citas ni entregas adicionales cargadas en este proyecto.
+                  </p>
+                } @else {
+                  <div class="pe-list">
+                    @for (ev of eventosProyecto(); track ev.id) {
+                      <div
+                        class="pe-row"
+                        [style.borderLeftColor]="(metaCategorias[ev.categoria] || metaCategorias.cita_cliente).color"
+                      >
+                        <mat-icon
+                          class="pe-ico"
+                          [style.color]="(metaCategorias[ev.categoria] || metaCategorias.cita_cliente).color"
+                        >
+                          {{ (metaCategorias[ev.categoria] || metaCategorias.cita_cliente).icono }}
+                        </mat-icon>
+                        <div class="pe-info">
+                          <strong>{{ ev.titulo }}</strong>
+                          <span>
+                            {{ ev.fecha | date: 'dd/MM/yyyy' }}
+                            @if (ev.hora) { · {{ ev.hora }} hs }
+                            · {{ (metaCategorias[ev.categoria] || metaCategorias.cita_cliente).label }}
+                          </span>
+                          @if (ev.descripcion) {
+                            <small>{{ ev.descripcion }}</small>
+                          }
+                        </div>
+                        <div class="pe-actions">
+                          <button
+                            mat-icon-button
+                            (click)="editarCitaProyecto(ev)"
+                            matTooltip="Editar o mover fecha"
+                          >
+                            <mat-icon>edit</mat-icon>
+                          </button>
+                          <button
+                            mat-icon-button
+                            color="warn"
+                            (click)="eliminarCitaProyecto(ev)"
+                            matTooltip="Eliminar cita"
+                          >
+                            <mat-icon>delete_outline</mat-icon>
+                          </button>
+                        </div>
+                      </div>
+                    }
+                  </div>
+                }
               </div>
             </div>
 
@@ -396,6 +499,21 @@
                 </div>
               </div>
             }
+          </div>
+        </mat-tab>
+
+        <!-- 1B. DESARROLLO ÁGIL: BACKLOG, SPRINTS & TABLEROS POR ÁREA (JIRA) -->
+        <mat-tab>
+          <ng-template mat-tab-label>
+            <mat-icon style="margin-right: 6px">view_kanban</mat-icon>
+            Desarrollo & Sprints
+          </ng-template>
+
+          <div class="tab-content">
+            <app-tablero-desarrollo
+              [proyectoId]="p.id || ''"
+              [proyectoTitulo]="p.title"
+            ></app-tablero-desarrollo>
           </div>
         </mat-tab>
 
@@ -901,6 +1019,15 @@
             </div>
           </mat-tab>
         }
+
+        <!-- 7. BITÁCORA POR ÁREA, DEMO Y MANUAL DE USO -->
+        <mat-tab>
+          <ng-template mat-tab-label>
+            <mat-icon style="margin-right: 6px">menu_book</mat-icon>
+            Bitácora, Demo y Manual
+          </ng-template>
+          <app-bitacora-proyecto [proyecto]="p"></app-bitacora-proyecto>
+        </mat-tab>
       </mat-tab-group>
     </div>
   }

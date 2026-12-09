@@ -1,4 +1,4 @@
-import { Component, inject, NgZone, OnDestroy, OnInit, signal, computed } from '@angular/core';
+import { Component, effect, inject, NgZone, OnDestroy, OnInit, signal, computed } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { RouterModule, Router } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -11,37 +11,28 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { Subscription } from 'rxjs';
+import { AuthService } from '../../../service/auth.service';
 import { ProyectosService, Proyecto } from '../../../service/proyectos.service';
 import { NotificationService } from '../../../service/notification.service';
 import { WhatsAppService } from '../../../service/whatsapp.service';
-import {
-  CalendarioService,
-  CategoriaEventoPropio,
-  EventoPropioCalendario,
-} from '../../../service/calendario.service';
+import { CalendarioService, EventoPropioCalendario } from '../../../service/calendario.service';
+import { StatusBarService } from '../../../service/status-bar.service';
 import { FeriadoFecha } from '../../../utils/feriados-ar.util';
 import { generarArchivoICS, HitoCalendario } from '../../../utils/ical-generator';
+import {
+  calcularDiasDesdeFecha,
+  construirItemsAgenda,
+  filtrarItemsAgendaPorTab,
+  FiltroAgendaTab,
+  formatearFechaLocal,
+  ItemAgendaUnificado,
+} from '../../../core/agenda/agenda-modelo.util';
 import {
   EventoCalendarioDialogComponent,
   EventoCalendarioDialogData,
 } from './evento-calendario-dialog/evento-calendario-dialog.component';
 
-export interface EventoCalendario {
-  id: string;
-  proyectoId?: string;
-  eventoPropio?: EventoPropioCalendario;
-  proyectoTitulo: string;
-  clienteNombre: string;
-  clienteTelefono?: string;
-  fecha: string; // YYYY-MM-DD
-  hora?: string;
-  tipo: 'vista_previa' | 'demo' | 'mvp' | 'entrega' | CategoriaEventoPropio;
-  tipoEtiqueta: string;
-  color: string;
-  icono: string;
-  diasRestantes: number;
-  esEventoPropio?: boolean;
-}
+export type EventoCalendario = ItemAgendaUnificado;
 
 export interface DiaCalendario {
   fecha: Date;
@@ -55,8 +46,9 @@ export interface DiaCalendario {
 }
 
 /**
- * Calendario soberano cerrado de WolfTeI: combina cronograma de proyectos,
- * agenda interna en tiempo real (Firestore) y motor híbrido de feriados/festividades AR.
+ * Calendario de WolfTeI: combina agenda personal privada del usuario,
+ * citas/entregas originadas dentro de Proyectos, recordatorios globales (por rol)
+ * y feriados oficiales de Argentina.
  */
 @Component({
   selector: 'app-calendario',
@@ -79,6 +71,7 @@ export interface DiaCalendario {
   styleUrl: './calendario.component.scss',
 })
 export class CalendarioComponent implements OnInit, OnDestroy {
+  private authService = inject(AuthService);
   private proyectosService = inject(ProyectosService);
   private calendarioService = inject(CalendarioService);
   private notificationService = inject(NotificationService);
@@ -87,22 +80,46 @@ export class CalendarioComponent implements OnInit, OnDestroy {
   private router = inject(Router);
   private dialog = inject(MatDialog);
   private ngZone = inject(NgZone);
+  private statusBar = inject(StatusBarService);
+
+  constructor() {
+    effect(() => {
+      const anio = this.fechaVisualizada().getFullYear();
+      const prox = this.proximosHitos().length;
+      const fers = this.feriadosActivos().length;
+      const proximoFer = this.proximosFeriados()[0];
+      const proxFerTexto = proximoFer
+        ? `${proximoFer.nombre} (${proximoFer.fecha.slice(8, 10)}/${proximoFer.fecha.slice(5, 7)})`
+        : 'Sin próximos en 90 días';
+
+      this.statusBar.setContexto([
+        { id: 'cal-anio', label: `Año ${anio}`, value: `${fers} feriados/fest.`, icon: 'calendar_today', tone: 'neutral' },
+        { id: 'cal-feriado', label: 'Próximo feriado', value: proxFerTexto, icon: 'event_busy', tone: 'info', tooltip: proximoFer?.nombre },
+        { id: 'cal-prox', label: 'Próximos', value: `${prox} eventos/hitos`, icon: 'event_note', tone: prox > 0 ? 'ok' : 'neutral' },
+      ]);
+    });
+  }
 
   private subProyectos?: Subscription;
   private subEventos?: Subscription;
   private cacheFeriadosAnio = new Map<number, FeriadoFecha[]>();
 
   cargando = signal<boolean>(true);
-  sincronizandoFeriados = signal<boolean>(false);
-  origenFeriadosTexto = signal<string>('Cálculo local offline');
   proyectos = signal<Proyecto[]>([]);
   eventosPropios = signal<EventoPropioCalendario[]>([]);
   feriadosActivos = signal<FeriadoFecha[]>([]);
+  filtroTab = signal<FiltroAgendaTab>('todos');
+
+  readonly filtrosDisponibles: ReadonlyArray<{ id: FiltroAgendaTab; label: string }> = [
+    { id: 'todos', label: 'Todos' },
+    { id: 'proyecto', label: 'Proyectos y Clientes' },
+    { id: 'personal', label: 'Mi Agenda Personal' },
+    { id: 'global', label: 'Globales' },
+  ];
 
   // Fecha del mes actualmente visible
   fechaVisualizada = signal<Date>(new Date());
 
-  // Título legible en español rioplatense sin depender de pipes locales frágiles
   tituloMes = computed<string>(() => {
     const raw = new Intl.DateTimeFormat('es-AR', { month: 'long', year: 'numeric' }).format(
       this.fechaVisualizada()
@@ -112,154 +129,31 @@ export class CalendarioComponent implements OnInit, OnDestroy {
 
   diasSemana = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
-  /** Formatea una fecha en horario local como `YYYY-MM-DD` sin desfasaje UTC. */
-  private formatearFechaLocal(d: Date): string {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  }
+  /** Todos los hitos y eventos filtrados estrictamente según visibilidad y privacidad del usuario. */
+  todosLosHitos = computed<EventoCalendario[]>(() =>
+    construirItemsAgenda({
+      proyectos: this.proyectos(),
+      eventos: this.eventosPropios(),
+      usuario: this.authService.currentUser(),
+    })
+  );
 
-  /** Normaliza strings ISO/fecha a `YYYY-MM-DD` válidos. */
-  private normalizarFechaISO(raw?: string | null): string | null {
-    if (!raw || typeof raw !== 'string') return null;
-    const match = raw.trim().match(/^(\d{4}-\d{2}-\d{2})/);
-    return match ? match[1] : null;
-  }
+  /** Ítems filtrados por pestaña activa en la grilla y panel lateral. */
+  itemsFiltrados = computed<EventoCalendario[]>(() =>
+    filtrarItemsAgendaPorTab(this.todosLosHitos(), this.filtroTab())
+  );
 
-  private calcularDiasDesdeHoy(fStr: string): number {
-    const hoy = new Date();
-    hoy.setHours(0, 0, 0, 0);
-    const d = new Date(fStr + 'T00:00:00');
-    const diff = d.getTime() - hoy.getTime();
-    return Number.isFinite(diff) ? Math.round(diff / (1000 * 60 * 60 * 24)) : 0;
-  }
+  proximosHitos = computed<EventoCalendario[]>(() =>
+    this.itemsFiltrados().filter((h) => h.diasRestantes >= -2).slice(0, 10)
+  );
 
-  // Todos los hitos de proyectos + eventos propios de la agenda cerrada
-  todosLosHitos = computed<EventoCalendario[]>(() => {
-    const list: EventoCalendario[] = [];
-    const projs = this.proyectos().filter((p) => p.status !== 'archivado' && p.status !== 'cancelado');
-
-    for (const p of projs) {
-      const pid = p.id || '';
-      const ptitle = p.title;
-      const cname = p.clientName || 'Cliente';
-      const cphone = p.clientPhone;
-
-      const vp = this.normalizarFechaISO(p.fechaVistaPrevia);
-      if (vp) {
-        list.push({
-          id: `${pid}_vp`,
-          proyectoId: pid,
-          proyectoTitulo: ptitle,
-          clienteNombre: cname,
-          clienteTelefono: cphone,
-          fecha: vp,
-          tipo: 'vista_previa',
-          tipoEtiqueta: 'Vista Previa / Wireframe',
-          color: '#f59e0b',
-          icono: 'design_services',
-          diasRestantes: this.calcularDiasDesdeHoy(vp),
-        });
-      }
-
-      const demo = this.normalizarFechaISO(p.fechaDemo);
-      if (demo) {
-        list.push({
-          id: `${pid}_demo`,
-          proyectoId: pid,
-          proyectoTitulo: ptitle,
-          clienteNombre: cname,
-          clienteTelefono: cphone,
-          fecha: demo,
-          tipo: 'demo',
-          tipoEtiqueta: 'Demo de Avance',
-          color: '#8b5cf6',
-          icono: 'live_tv',
-          diasRestantes: this.calcularDiasDesdeHoy(demo),
-        });
-      }
-
-      const mvp = this.normalizarFechaISO(p.fechaMvp);
-      if (mvp) {
-        list.push({
-          id: `${pid}_mvp`,
-          proyectoId: pid,
-          proyectoTitulo: ptitle,
-          clienteNombre: cname,
-          clienteTelefono: cphone,
-          fecha: mvp,
-          tipo: 'mvp',
-          tipoEtiqueta: 'Entrega MVP',
-          color: '#38bdf8',
-          icono: 'rocket_launch',
-          diasRestantes: this.calcularDiasDesdeHoy(mvp),
-        });
-      }
-
-      const fEntrega = this.normalizarFechaISO(p.fechaEntrega || p.endDate);
-      if (fEntrega) {
-        list.push({
-          id: `${pid}_entrega`,
-          proyectoId: pid,
-          proyectoTitulo: ptitle,
-          clienteNombre: cname,
-          clienteTelefono: cphone,
-          fecha: fEntrega,
-          tipo: 'entrega',
-          tipoEtiqueta: 'Puesta en Producción',
-          color: '#10b981',
-          icono: 'task_alt',
-          diasRestantes: this.calcularDiasDesdeHoy(fEntrega),
-        });
-      }
-    }
-
-    // Incorporar eventos propios creados en WolfTeI
-    const metaCategorias: Record<CategoriaEventoPropio, { label: string; color: string; icono: string }> = {
-      reunion: { label: 'Reunión WolfTeI', color: '#ec4899', icono: 'groups' },
-      recordatorio: { label: 'Recordatorio', color: '#60a5fa', icono: 'alarm' },
-      festividad: { label: 'Festividad Propia', color: '#eab308', icono: 'celebration' },
-      puente_extra: { label: 'Feriado / No Laborable', color: '#f87171', icono: 'event_busy' },
-    };
-
-    for (const ev of this.eventosPropios()) {
-      const f = this.normalizarFechaISO(ev.fecha);
-      if (!f) continue;
-      const meta = metaCategorias[ev.categoria] || metaCategorias.reunion;
-      list.push({
-        id: `ev_${ev.id || f + ev.titulo}`,
-        eventoPropio: ev,
-        proyectoTitulo: ev.hora ? `${ev.hora} · ${ev.titulo}` : ev.titulo,
-        clienteNombre: ev.descripcion || meta.label,
-        fecha: f,
-        hora: ev.hora,
-        tipo: ev.categoria,
-        tipoEtiqueta: meta.label,
-        color: meta.color,
-        icono: meta.icono,
-        diasRestantes: this.calcularDiasDesdeHoy(f),
-        esEventoPropio: true,
-      });
-    }
-
-    return list.sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
-  });
-
-  // Hitos y eventos próximos (ordenados por fecha futura)
-  proximosHitos = computed<EventoCalendario[]>(() => {
-    return this.todosLosHitos().filter((h) => h.diasRestantes >= -2).slice(0, 10);
-  });
-
-  // Próximos feriados/festividades en los siguientes 60 días
   proximosFeriados = computed<Array<FeriadoFecha & { diasRestantes: number }>>(() => {
     return this.feriadosActivos()
-      .map((fer) => ({ ...fer, diasRestantes: this.calcularDiasDesdeHoy(fer.fecha) }))
+      .map((fer) => ({ ...fer, diasRestantes: calcularDiasDesdeFecha(fer.fecha) }))
       .filter((fer) => fer.diasRestantes >= 0 && fer.diasRestantes <= 90)
       .slice(0, 5);
   });
 
-  // Matriz de días del mes visualizado
   matrizMes = computed<DiaCalendario[]>(() => {
     const base = this.fechaVisualizada();
     const anio = base.getFullYear();
@@ -271,13 +165,13 @@ export class CalendarioComponent implements OnInit, OnDestroy {
     let diaInicioSemana = primerDiaMes.getDay() - 1;
     if (diaInicioSemana === -1) diaInicioSemana = 6;
 
-    const hoyStr = this.formatearFechaLocal(new Date());
-    const hitos = this.todosLosHitos();
+    const hoyStr = formatearFechaLocal(new Date());
+    const hitos = this.itemsFiltrados();
     const feriados = this.feriadosActivos();
     const dias: DiaCalendario[] = [];
 
     const armarDia = (fecha: Date, esMesActual: boolean, fStrOverride?: string): DiaCalendario => {
-      const fStr = fStrOverride || this.formatearFechaLocal(fecha);
+      const fStr = fStrOverride || formatearFechaLocal(fecha);
       const feriadosDia = feriados.filter((f) => f.fecha === fStr);
       const esFeriadoNacional = feriadosDia.some((f) => f.tipo === 'feriado' || f.tipo === 'puente');
       return {
@@ -347,24 +241,15 @@ export class CalendarioComponent implements OnInit, OnDestroy {
     });
   }
 
-  async cargarFeriadosAnio(anio: number, forzar = false): Promise<void> {
-    if (!forzar && this.cacheFeriadosAnio.has(anio)) {
+  async cargarFeriadosAnio(anio: number): Promise<void> {
+    if (this.cacheFeriadosAnio.has(anio)) {
       this.feriadosActivos.set(this.cacheFeriadosAnio.get(anio)!);
       return;
     }
 
-    this.sincronizandoFeriados.set(true);
-    try {
-      const { feriados, origenTexto } = await this.calendarioService.obtenerFeriadosAnio(anio, forzar);
-      this.cacheFeriadosAnio.set(anio, feriados);
-      this.feriadosActivos.set(feriados);
-      this.origenFeriadosTexto.set(origenTexto);
-      if (forzar) {
-        this.snackBar.open(`📅 Feriados ${anio} sincronizados (${origenTexto}).`, '', { duration: 3500 });
-      }
-    } finally {
-      this.sincronizandoFeriados.set(false);
-    }
+    const { feriados } = await this.calendarioService.obtenerFeriadosAnio(anio);
+    this.cacheFeriadosAnio.set(anio, feriados);
+    this.feriadosActivos.set(feriados);
   }
 
   cambiarMes(delta: number): void {
@@ -384,7 +269,7 @@ export class CalendarioComponent implements OnInit, OnDestroy {
     this.dialog.open(EventoCalendarioDialogComponent, {
       width: '500px',
       maxWidth: '94vw',
-      data: { fechaInicial: fechaStr || this.formatearFechaLocal(new Date()) } as EventoCalendarioDialogData,
+      data: { fechaInicial: fechaStr || formatearFechaLocal(new Date()) } as EventoCalendarioDialogData,
     });
   }
 
@@ -413,23 +298,23 @@ export class CalendarioComponent implements OnInit, OnDestroy {
       this.snackBar.open('El cliente no tiene teléfono registrado.', 'Cerrar', { duration: 3000 });
       return;
     }
-    const mensaje = `¡Hola ${evento.clienteNombre}! Te contacto desde WolfTeI para coordinar el hito "${evento.tipoEtiqueta}" del proyecto "${evento.proyectoTitulo}" estipulado para el ${evento.fecha}.`;
+    const mensaje = `¡Hola ${evento.clienteNombre}! Te contacto desde WolfTeI para coordinar el hito "${evento.tipoEtiqueta}" del proyecto "${evento.tituloPrincipal}" estipulado para el ${evento.fecha}.`;
     await this.whatsAppService.abrirChat(evento.clienteTelefono, mensaje);
   }
 
   exportarCalendarioICS(): void {
-    const hitos = this.todosLosHitos();
+    const hitos = this.itemsFiltrados();
     if (hitos.length === 0) {
       this.snackBar.open('No hay fechas ni eventos programados para exportar.', 'Cerrar', { duration: 3000 });
       return;
     }
 
     const payload: HitoCalendario[] = hitos.map((h) => ({
-      titulo: `[WolfTeI] ${h.tipoEtiqueta}: ${h.proyectoTitulo}`,
+      titulo: `[WolfTeI] ${h.tipoEtiqueta}: ${h.tituloPrincipal}`,
       descripcion: `${h.tipoEtiqueta}\\nDetalle: ${h.clienteNombre}\\nAgenda Interna WolfTeI Autogestión.`,
       fecha: h.fecha,
       cliente: h.clienteNombre,
-      proyecto: h.proyectoTitulo,
+      proyecto: h.tituloPrincipal,
       tipo: h.esEventoPropio ? 'entrega' : (h.tipo as HitoCalendario['tipo']),
     }));
 
@@ -445,7 +330,7 @@ export class CalendarioComponent implements OnInit, OnDestroy {
     }
 
     const primero = proximos[0];
-    const texto = `Próximo: ${primero.tipoEtiqueta} — "${primero.proyectoTitulo}" (${primero.fecha}).`;
+    const texto = `Próximo: ${primero.tipoEtiqueta} — "${primero.tituloPrincipal}" (${primero.fecha}).`;
 
     this.notificationService.send('📅 Recordatorio WolfTeI', texto);
 

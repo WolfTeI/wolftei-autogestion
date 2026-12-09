@@ -1,13 +1,26 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, inject, NgZone, signal, computed } from '@angular/core';
 import {
   isPermissionGranted,
   requestPermission,
   sendNotification,
 } from '@tauri-apps/plugin-notification';
 import { ContactoService } from './contacto.service';
-import { PropuestasService, Propuesta } from './propuestas.service';
+import { PropuestasService } from './propuestas.service';
 import { ProyectosService, Proyecto } from './proyectos.service';
-import { PagosService, Pago } from './pagos.service';
+import { PagosService } from './pagos.service';
+
+export interface NotificacionInterna {
+  id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  leida: boolean;
+  ruta?: string;
+  icon?: string;
+}
+
+const STORAGE_NOTIF_KEY = 'wolftei_notificaciones_v1';
+const MAX_NOTIF_HISTORIAL = 40;
 
 /**
  * Servicio encargado de gestionar las notificaciones nativas de Windows en segundo plano
@@ -27,6 +40,11 @@ export class NotificationService {
   private propuestasService = inject(PropuestasService);
   private proyectosService = inject(ProyectosService);
   private pagosService = inject(PagosService);
+  private ngZone = inject(NgZone);
+
+  /** Historial reactivo de notificaciones para el centro lateral de WolfTeI. */
+  notificaciones = signal<NotificacionInterna[]>(this.cargarHistorialLocal());
+  noLeidas = computed(() => this.notificaciones().filter((n) => !n.leida).length);
 
   private mensajesVistos = new Set<string>();
   private estadosPropuestas = new Map<string, string>();
@@ -41,32 +59,46 @@ export class NotificationService {
   private timerVerificacion?: any;
 
   /**
-   * Inicializa los listeners nativos en segundo plano y solicita permisos a Windows si hace falta.
+   * Inicializa los listeners en tiempo real para alimentar tanto las notificaciones nativas
+   * de Windows como el centro de notificaciones interno de WolfTeI.
    */
   async init(): Promise<void> {
-    try {
-      let permissionGranted = await isPermissionGranted();
-      if (!permissionGranted) {
-        const permission = await requestPermission();
-        permissionGranted = permission === 'granted';
-      }
+    this.escucharMensajesNuevos();
+    this.escucharPropuestas();
+    this.escucharProyectosYResenas();
+    this.escucharCobrosNuevos();
+    this.iniciarMonitoreoPeriodico();
 
-      if (permissionGranted) {
-        this.escucharMensajesNuevos();
-        this.escucharPropuestas();
-        this.escucharProyectosYResenas();
-        this.escucharCobrosNuevos();
-        this.iniciarMonitoreoPeriodico();
+    try {
+      const granted = await isPermissionGranted();
+      if (!granted) {
+        await requestPermission();
       }
-    } catch (err) {
-      console.warn('Las notificaciones nativas de Tauri no están disponibles en este entorno:', err);
+    } catch {
+      // Sin notificaciones nativas disponibles (ej. entorno navegador); el centro in-app sigue activo
     }
   }
 
   /**
-   * Envía una notificación nativa de Windows con título y cuerpo.
+   * Registra la notificación en el panel lateral interno y la dispara a nivel sistema operativo.
    */
-  async send(title: string, body: string): Promise<void> {
+  async send(title: string, body: string, ruta?: string, icon?: string): Promise<void> {
+    const nueva: NotificacionInterna = {
+      id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `n_${Date.now()}`,
+      title: title.slice(0, 140),
+      body: body.slice(0, 400),
+      createdAt: new Date().toISOString(),
+      leida: false,
+      ...(ruta ? { ruta } : {}),
+      ...(icon ? { icon } : {}),
+    };
+
+    this.ngZone.run(() => {
+      const actualizadas = [nueva, ...this.notificaciones()].slice(0, MAX_NOTIF_HISTORIAL);
+      this.notificaciones.set(actualizadas);
+      this.persistirHistorialLocal(actualizadas);
+    });
+
     try {
       if (await isPermissionGranted()) {
         sendNotification({ title, body });
@@ -74,6 +106,40 @@ export class NotificationService {
     } catch (err) {
       console.warn('Error al disparar notificación nativa:', err);
     }
+  }
+
+  marcarTodasLeidas(): void {
+    const actualizadas = this.notificaciones().map((n) => ({ ...n, leida: true }));
+    this.notificaciones.set(actualizadas);
+    this.persistirHistorialLocal(actualizadas);
+  }
+
+  descartar(id: string): void {
+    const actualizadas = this.notificaciones().filter((n) => n.id !== id);
+    this.notificaciones.set(actualizadas);
+    this.persistirHistorialLocal(actualizadas);
+  }
+
+  borrarTodas(): void {
+    this.notificaciones.set([]);
+    this.persistirHistorialLocal([]);
+  }
+
+  private cargarHistorialLocal(): NotificacionInterna[] {
+    try {
+      const raw = localStorage.getItem(STORAGE_NOTIF_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.slice(0, MAX_NOTIF_HISTORIAL) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private persistirHistorialLocal(items: NotificacionInterna[]): void {
+    try {
+      localStorage.setItem(STORAGE_NOTIF_KEY, JSON.stringify(items.slice(0, MAX_NOTIF_HISTORIAL)));
+    } catch {}
   }
 
   /**
@@ -95,7 +161,9 @@ export class NotificationService {
             this.mensajesVistos.add(m.id);
             this.send(
               '📩 Nuevo Mensaje Web',
-              `${m.name} (${m.email || 'web'}): "${m.subject || m.message?.slice(0, 60)}..."`
+              `${m.name} (${m.email || 'web'}): "${m.subject || m.message?.slice(0, 60)}..."`,
+              '/dashboard/contacts',
+              'mail'
             );
           }
         }
@@ -129,7 +197,9 @@ export class NotificationService {
               const clienteNombre = p.clientLegalName || p.clientPreviewName || 'El cliente';
               this.send(
                 '🎉 ¡Presupuesto Aceptado!',
-                `${clienteNombre} aceptó formalmente "${p.title}" (${p.currency} ${p.totalAmount}). ¡Listo para registrar cobro e iniciar desarrollo!`
+                `${clienteNombre} aceptó formalmente "${p.title}" (${p.currency} ${p.totalAmount}). ¡Listo para registrar cobro e iniciar desarrollo!`,
+                '/dashboard/propuestas',
+                'request_quote'
               );
             }
 
@@ -137,7 +207,9 @@ export class NotificationService {
             if (estadoAnterior && estadoAnterior !== 'visto' && estadoActual === 'visto') {
               this.send(
                 '👁️ Presupuesto en Revisión',
-                `${p.clientPreviewName} abrió el enlace web y está revisando "${p.title}".`
+                `${p.clientPreviewName} abrió el enlace web y está revisando "${p.title}".`,
+                '/dashboard/propuestas',
+                'visibility'
               );
             }
           }
@@ -173,7 +245,9 @@ export class NotificationService {
             const cliente = pj.clientName || 'Un cliente';
             this.send(
               `⭐ ¡Nueva Calificación! (${estrellas})`,
-              `${cliente} opinó sobre "${pj.title}": "${pj.reviewComment || 'Calificación registrada con éxito'}"`
+              `${cliente} opinó sobre "${pj.title}": "${pj.reviewComment || 'Calificación registrada con éxito'}"`,
+              `/dashboard/proyectos/${pj.id}`,
+              'star'
             );
           }
         }
@@ -204,7 +278,9 @@ export class NotificationService {
             this.pagosVistos.add(p.id);
             this.send(
               '💰 Cobro Acreditado',
-              `Acreditado ${p.currency} ${p.amount} (${p.concept?.toUpperCase()}) · Recibo ${p.receiptNumber || 'S/N'}.`
+              `Acreditado ${p.currency} ${p.amount} (${p.concept?.toUpperCase()}) · Recibo ${p.receiptNumber || 'S/N'}.`,
+              '/dashboard/finanzas',
+              'payments'
             );
           }
         }
@@ -252,7 +328,9 @@ export class NotificationService {
           this.notificacionesDisparadas.add(notifKeyHoy);
           this.send(
             '⏰ ¡Hito para HOY!',
-            `En "${p.title}" (${p.clientName || 'Cliente'}) tenés la entrega de ${h.nombre} prevista para HOY.`
+            `En "${p.title}" (${p.clientName || 'Cliente'}) tenés la entrega de ${h.nombre} prevista para HOY.`,
+            '/dashboard/calendario',
+            'today'
           );
         }
         // Hito programado para MAÑANA
@@ -260,7 +338,9 @@ export class NotificationService {
           this.notificacionesDisparadas.add(notifKeyManana);
           this.send(
             '⏳ Entrega Próxima (Mañana)',
-            `En "${p.title}" (${p.clientName || 'Cliente'}) tenés la entrega de ${h.nombre} mañana (${h.fecha}).`
+            `En "${p.title}" (${p.clientName || 'Cliente'}) tenés la entrega de ${h.nombre} mañana (${h.fecha}).`,
+            '/dashboard/calendario',
+            'event'
           );
         }
       }

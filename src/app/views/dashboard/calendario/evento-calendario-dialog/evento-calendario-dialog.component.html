@@ -1,9 +1,24 @@
 <div class="ev-dialog">
   <div class="ev-header">
-    <mat-icon class="ev-head-icon">event_note</mat-icon>
+    <mat-icon class="ev-head-icon">{{ esContextoProyecto ? 'account_tree' : 'event_note' }}</mat-icon>
     <div>
-      <h2 mat-dialog-title>{{ esEdicion ? 'Editar Evento de Agenda' : 'Nuevo Evento / Fecha Especial' }}</h2>
-      <p class="ev-sub">Sincronizado en tiempo real dentro de la agenda cerrada de WolfTeI</p>
+      <h2 mat-dialog-title>
+        {{
+          esEdicion
+            ? (esContextoProyecto ? 'Editar Cita / Entrega del Proyecto' : 'Editar Evento de Agenda')
+            : (esContextoProyecto ? 'Agendar Cita o Entrega' : 'Nuevo Evento Personal')
+        }}
+      </h2>
+      <p class="ev-sub">
+        @if (esContextoProyecto) {
+          {{ data?.proyecto?.title || data?.evento?.proyectoTitulo || 'Proyecto vinculado' }}
+          @if (data?.proyecto?.clientName || data?.evento?.clienteNombre) {
+            · {{ data.proyecto?.clientName || data.evento?.clienteNombre }}
+          }
+        } @else {
+          Visible únicamente para tu usuario salvo publicación global
+        }
+      </p>
     </div>
   </div>
 
@@ -45,6 +60,21 @@
         <mat-label>Notas / Detalle (opcional)</mat-label>
         <textarea matInput formControlName="descripcion" rows="3" placeholder="Detalles de la reunión o recordatorio..."></textarea>
       </mat-form-field>
+
+      @if (puedePublicarGlobal) {
+        <div class="global-toggle-box">
+          <mat-checkbox formControlName="esGlobal" color="primary">
+            Publicar como recordatorio global para todo el equipo
+          </mat-checkbox>
+        </div>
+      }
+
+      @if (esEdicion && data?.evento?.creadoPorNombre) {
+        <div class="ev-origin-meta">
+          <mat-icon>verified_user</mat-icon>
+          <span>Generado por: <strong>{{ data.evento.creadoPorNombre }}</strong></span>
+        </div>
+      }
     </mat-dialog-content>
 
     <mat-dialog-actions class="ev-actions">

@@ -1,0 +1,114 @@
+.cap-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cap-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  .filter-pill {
+    padding: 6px 14px;
+    border-radius: 99px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.03);
+    color: #cbd5e1;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+
+    &.active {
+      background: rgba(20, 184, 166, 0.18);
+      border-color: #14b8a6;
+      color: #5eead4;
+    }
+  }
+}
+
+.progress-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(20, 184, 166, 0.12);
+  border: 1px solid rgba(20, 184, 166, 0.28);
+  color: #5eead4;
+  font-size: 0.8rem;
+  font-weight: 600;
+
+  mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
+}
+
+.plans-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+}
+
+.plan-card {
+  padding: 20px;
+  background: rgba(12, 22, 24, 0.85);
+  border: 1px solid rgba(20, 184, 166, 0.22);
+
+  .plan-head {
+    margin-bottom: 12px;
+
+    .dept-chip {
+      display: inline-block;
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(20, 184, 166, 0.15);
+      color: #5eead4;
+      margin-bottom: 6px;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 1.04rem;
+      color: #f8fafc;
+    }
+
+    p {
+      margin: 4px 0 0;
+      font-size: 0.8rem;
+      color: #94a3b8;
+    }
+  }
+
+  .modules-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .module-item {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.05);
+
+    span {
+      font-size: 0.82rem;
+      color: #e2e8f0;
+    }
+  }
+}

@@ -1,4 +1,4 @@
-import { Component, inject, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { CommonModule, CurrencyPipe } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -6,13 +6,26 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
+import { combineLatest, of, Subscription } from 'rxjs';
+import { catchError } from 'rxjs/operators';
+
 import { ContactoService } from '../../../service/contacto.service';
 import { ClientesService, Cliente } from '../../../service/clientes.service';
 import { ProyectosService, Proyecto } from '../../../service/proyectos.service';
 import { PropuestasService, Propuesta } from '../../../service/propuestas.service';
-import { combineLatest, of, Subscription } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { PagosService, Pago } from '../../../service/pagos.service';
+import { GastosService, Gasto } from '../../../service/gastos.service';
+import { FlujoService, SolicitudEstimacion } from '../../../service/flujo.service';
+import {
+  calcularPulsoEjecutivo,
+  PulsoEjecutivo,
+} from '../../../core/direccion/pulso-ejecutivo.util';
 
+/**
+ * Torre de Control Global de WolfTeI (`/dashboard` — Resumen Ejecutivo fuera de Dirección).
+ * Brinda lectura en vivo de caja real (cobrado, egresos y saldos), embudo completo
+ * desde Ventas ↔ Arquitectura hasta Entrega, radar de cuellos de botella y semáforos departamentales.
+ */
 @Component({
   selector: 'app-home-dashboard',
   standalone: true,
@@ -24,131 +37,78 @@ import { catchError } from 'rxjs/operators';
     MatIconModule,
     MatButtonModule,
     MatTooltipModule,
-    MatSnackBarModule
+    MatSnackBarModule,
   ],
   templateUrl: './home-dashboard.component.html',
   styleUrl: './home-dashboard.component.scss',
 })
 export class HomeDashboardComponent implements OnInit, OnDestroy {
-
   private contactoService = inject(ContactoService);
   private clientesService = inject(ClientesService);
   private proyectosService = inject(ProyectosService);
   private propuestasService = inject(PropuestasService);
+  private pagosService = inject(PagosService);
+  private gastosService = inject(GastosService);
+  private flujoService = inject(FlujoService);
   private snackBar = inject(MatSnackBar);
-  private cdr = inject(ChangeDetectorRef);
+
   private sub?: Subscription;
 
-  cargando = true;
-  clientes: Cliente[] = [];
-  proyectos: Proyecto[] = [];
-  propuestas: Propuesta[] = [];
+  cargando = signal<boolean>(true);
+  propuestas = signal<Propuesta[]>([]);
+  proyectos = signal<Proyecto[]>([]);
+  clientes = signal<Cliente[]>([]);
+  pagos = signal<Pago[]>([]);
+  gastos = signal<Gasto[]>([]);
+  estimaciones = signal<SolicitudEstimacion[]>([]);
+  mensajes = signal<unknown[]>([]);
 
-  tasaConversion = 0;
-  totalContratadoUSD = 0;
-  totalContratadoARS = 0;
-  totalPropuestasActivas = 0;
+  readonly pulso = computed<PulsoEjecutivo>(() =>
+    calcularPulsoEjecutivo({
+      propuestas: this.propuestas(),
+      proyectos: this.proyectos(),
+      pagos: this.pagos(),
+      gastos: this.gastos(),
+      estimaciones: this.estimaciones(),
+      mensajes: this.mensajes(),
+    })
+  );
 
-  stats = [
-    {
-      id: 'propuestas',
-      title: 'Propuestas Totales',
-      count: 0,
-      icon: 'description',
-      color: '#3b82f6',
-    },
-    {
-      id: 'proyectos',
-      title: 'Proyectos en Curso',
-      count: 0,
-      icon: 'architecture',
-      color: '#8b5cf6',
-    },
-    {
-      id: 'clientes',
-      title: 'Clientes Registrados',
-      count: 0,
-      icon: 'people',
-      color: '#10b981',
-    },
-    {
-      id: 'messages',
-      title: 'Mensajes Web',
-      count: 0,
-      icon: 'mail',
-      color: '#f50057',
-    },
-  ];
-
-  ngOnInit() {
+  ngOnInit(): void {
     this.sub = combineLatest({
       mensajes: this.contactoService.listenMessages().pipe(catchError(() => of([]))),
       clientes: this.clientesService.listenClientes().pipe(catchError(() => of([]))),
       proyectos: this.proyectosService.listenProyectos().pipe(catchError(() => of([]))),
       propuestas: this.propuestasService.listenPropuestas().pipe(catchError(() => of([]))),
+      pagos: this.pagosService.listenPagos().pipe(catchError(() => of([]))),
+      gastos: this.gastosService.listenGastos().pipe(catchError(() => of([]))),
+      estimaciones: this.flujoService.listenEstimaciones().pipe(catchError(() => of([]))),
     }).subscribe((data) => {
-      this.cargando = false;
-      this.clientes = data.clientes;
-      this.proyectos = data.proyectos;
-      this.propuestas = data.propuestas;
-
-      const setStat = (id: string, count: number) => {
-        const item = this.stats.find((s) => s.id === id);
-        if (item) item.count = count;
-      };
-
-      setStat('messages', data.mensajes.length);
-      setStat('clientes', data.clientes.length);
-      setStat('proyectos', data.proyectos.length);
-      setStat('propuestas', data.propuestas.length);
-
-      // Calcular Métricas Financieras y de Conversión
-      const aceptadas = data.propuestas.filter(p =>
-        p.status === 'aceptado' || p.status === 'en_desarrollo' || p.status === 'finalizado'
-      );
-
-      this.totalPropuestasActivas = data.propuestas.filter(p => p.status !== 'cancelado').length;
-
-      if (data.propuestas.length > 0) {
-        this.tasaConversion = Math.round((aceptadas.length / data.propuestas.length) * 100);
-      } else {
-        this.tasaConversion = 0;
-      }
-
-      let contratadoUSD = 0;
-      let contratadoARS = 0;
-
-      aceptadas.forEach(p => {
-        const monto = Number(p.totalAmount) || 0;
-        if (p.currency === 'ARS') {
-          contratadoARS += monto;
-        } else {
-          contratadoUSD += monto;
-        }
-      });
-
-      this.totalContratadoUSD = contratadoUSD;
-      this.totalContratadoARS = contratadoARS;
-
-      this.cdr.detectChanges();
+      this.cargando.set(false);
+      this.clientes.set(data.clientes);
+      this.proyectos.set(data.proyectos);
+      this.propuestas.set(data.propuestas);
+      this.pagos.set(data.pagos);
+      this.gastos.set(data.gastos);
+      this.estimaciones.set(data.estimaciones);
+      this.mensajes.set(data.mensajes);
     });
   }
 
-  ngOnDestroy() {
+  ngOnDestroy(): void {
     this.sub?.unsubscribe();
   }
 
-  /**
-   * Exporta la base de propuestas y contratos a formato CSV compatible con Excel.
-   */
-  exportarCSV() {
-    if (this.propuestas.length === 0) {
+  /** Exporta la cartera de propuestas y montos en formato CSV compatible con Excel. */
+  exportarCSV(): void {
+    const lista = this.propuestas();
+    if (lista.length === 0) {
       this.snackBar.open('No hay propuestas para exportar.', 'Cerrar', { duration: 3000 });
       return;
     }
 
     const headers = ['Fecha Emision', 'Cliente', 'Titulo Proyecto', 'Estado', 'Moneda', 'Monto Inversion', 'Anticipo 50%', 'Token'];
-    const rows = this.propuestas.map(p => {
+    const rows = lista.map((p) => {
       const fecha = p.createdAt ? new Date(p.createdAt).toLocaleDateString('es-AR') : '-';
       const cliente = `"${(p.clientPreviewName || '').replace(/"/g, '""')}"`;
       const titulo = `"${(p.title || '').replace(/"/g, '""')}"`;
@@ -157,7 +117,6 @@ export class HomeDashboardComponent implements OnInit, OnDestroy {
       const monto = p.totalAmount || 0;
       const anticipo = Math.ceil(monto / 2);
       const token = p.token || '-';
-
       return [fecha, cliente, titulo, estado, moneda, monto, anticipo, token].join(';');
     });
 
@@ -166,7 +125,7 @@ export class HomeDashboardComponent implements OnInit, OnDestroy {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `WolfTeI_Balance_Propuestas_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `WolfTeI_Balance_Ejecutivo_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
 

@@ -1,4 +1,5 @@
 // Estilos globales de WolfTeI-autogestion (Desktop App)
+@use './styles/departamento-themes';
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap');
 
 // Variables de diseño Premium Dark
@@ -97,4 +98,23 @@ body {
   .mat-mdc-button-touch-target {
     display: none !important;
   }
+}
+
+// Contorno y profundidad nítidos para todos los modales oscuros
+.custom-dark-dialog {
+  .mat-mdc-dialog-container .mdc-dialog__surface,
+  .mat-mdc-dialog-surface {
+    background-color: #131929 !important;
+    border: 1px solid rgba(148, 163, 184, 0.34) !important;
+    border-radius: 16px !important;
+    box-shadow:
+      0 26px 64px rgba(0, 0, 0, 0.88),
+      0 0 28px rgba(0, 0, 0, 0.65) !important;
+    overflow: hidden !important;
+  }
+}
+
+.dark-blur-backdrop {
+  background: rgba(3, 6, 14, 0.76) !important;
+  backdrop-filter: blur(6px);
 }

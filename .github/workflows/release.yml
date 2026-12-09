@@ -69,14 +69,10 @@ jobs:
             Compilación automatizada por GitHub Actions con instaladores nativos para Windows (.msi y .exe) y artefactos de actualización automática firmados.
             
             ### ✨ Novedades de esta versión:
-            - **Flujo en 3 Etapas:** Presupuestos (comercial) -> Proyectos (operativa & cobranzas) -> Histórico (expedientes cerrados y auditados).
-            - **Auto-Updater Integrado:** Diálogo visual interactivo con barra de progreso en vivo y verificación criptográfica minisign.
-            - **Cronómetro SLA en Vivo:** Control de plazos pactados en contrato y advertencia preventiva de entrega.
-            - **Semáforo de Anticipo 50%:** Control de flujo de caja previo a desarrollo.
-            - **Edición Universal de Clientes:** Carga y corrección de datos fiscales desde cualquier pantalla sin clientes "Desconocidos".
-            - **Bóveda AES-256-GCM:** Gestión segura de credenciales e infraestructura cifrada en cliente.
-            - **Finanzas & Recibos Foliados:** Libro diario de cobranzas y recibos oficiales PDF con firma gráfica.
-            - **Expediente Digital con Timeline:** Trazabilidad 100% de contratos, lecturas con IP y upsell de mantenimiento a los 30 días.
+            - **Arquitectura Modular Nativa (Tauri + Rust):** Backend soberano RBAC por Departamento y Área, validación estricta en Rust, Bóveda AES-256-GCM y Agenda unificada privada/global.
+            - **Flujo Integral de Punta a Punta:** Relevamientos Ventas ↔ Arquitectura, Plantillas Rápidas y Blacklist editable, Tablero Kanban con Demo con Cliente, Cobro Final automático a Entregado, Bitácora Documental y Aduana de Soporte.
+            - **Estaciones Especializadas por Departamento:** Legales (Buscador probatorio y plantillas vivas con PDF), Comercial (Marketing & Ventas), Finanzas (Cobranzas, Egresos y Balance ARCA), RRHH (Dotación y Capacitación), Resumen Ejecutivo y Dirección General.
+            - **Auto-Updater Integrado:** Actualizaciones firmadas criptográficamente con verificación minisign.
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}

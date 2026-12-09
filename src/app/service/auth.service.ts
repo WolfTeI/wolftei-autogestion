@@ -1,20 +1,38 @@
-import { Injectable, inject, signal } from '@angular/core';
-import { Observable, from } from 'rxjs';
-import { 
-  signInWithEmailAndPassword, 
-  signOut, 
-  updatePassword, 
-  EmailAuthProvider, 
+import { Injectable, inject, signal, computed } from '@angular/core';
+import { BehaviorSubject, Observable, from } from 'rxjs';
+import {
+  signInWithEmailAndPassword,
+  signOut,
+  updatePassword,
+  EmailAuthProvider,
   reauthenticateWithCredential,
-  User as FirebaseUser
+  onIdTokenChanged,
+  User as FirebaseUser,
 } from 'firebase/auth';
-import { collection, query, where, getDocs } from 'firebase/firestore';
 import { FirebaseService } from './firebase.service';
+import {
+  AreaCodigo,
+  DepartamentoCodigo,
+  PermisoSistema,
+  UsuarioSistema,
+} from '../core/rbac/organizacion.model';
+import {
+  esRolTransversal,
+  normalizarUsuarioSistema,
+  obtenerPermisosEfectivos,
+  puedeVerArea,
+  puedeVerDepartamento,
+  resolverRutaInicioUsuario,
+  tieneAlgunPermiso,
+  tienePermiso,
+} from '../core/rbac/politica-acceso.util';
 
-export interface User {
-  username: string;
-  email?: string;
-  uid?: string;
+export type User = UsuarioSistema;
+
+export interface SesionActivaDto {
+  usuario: UsuarioSistema;
+  permisos: PermisoSistema[];
+  esTransversal: boolean;
 }
 
 export interface AuthResponse {
@@ -25,8 +43,9 @@ export interface AuthResponse {
 }
 
 /**
- * Servicio de Autenticación integrado directamente con Firebase Auth y filtrado RBAC por colección Firestore.
- * Provee estado reactivo mediante Signals y compatibilidad con guards y componentes existentes.
+ * Servicio de Identidad y Enlace con el Backend Rust.
+ * Autentica credenciales con Firebase Auth y delega la validación RBAC, alcance organizacional
+ * y persistencia segura al backend en Rust (`sincronizar_sesion_backend`).
  */
 @Injectable({
   providedIn: 'root',
@@ -44,37 +63,77 @@ export class AuthService {
   /** Signal reactivo que indica si hay sesión activa */
   public isAuthenticated = signal<boolean>(!!this.getStoredUser());
 
+  /** Permisos emitidos autoritativamente por el backend Rust */
+  private permisosBackend = signal<ReadonlySet<PermisoSistema> | null>(null);
+
+  /** Emite cuando el backend Rust ya recibió el token actualizado */
+  public readonly sesionBackendLista$ = new BehaviorSubject<boolean>(false);
+
+  /** Permisos efectivos (prioriza matriz verificada en Rust y cae en local antes de sincronizar) */
+  public permisosEfectivos = computed(
+    () => this.permisosBackend() ?? obtenerPermisosEfectivos(this.currentUser())
+  );
+
+  /** Indica si el usuario actual posee alcance transversal (admin / director) */
+  public esTransversal = computed(() => esRolTransversal(this.currentUser()));
+
+  private get esEntornoTauri(): boolean {
+    return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  }
+
   constructor() {
-    // Sincronizar el estado de sesión si Firebase Auth detecta cambio de usuario
     if (this.firebaseService.auth) {
-      this.firebaseService.auth.onAuthStateChanged(async (fbUser) => {
+      // onIdTokenChanged cubre login inicial y rotaciones automáticas del JWT cada hora
+      onIdTokenChanged(this.firebaseService.auth, async (fbUser) => {
         if (fbUser) {
           try {
             const token = await fbUser.getIdToken();
-            const colRef = collection(this.firebaseService.db, this.USERS_COLLECTION);
-            const q = query(colRef, where('email', '==', fbUser.email));
-            const snap = await getDocs(q);
-
-            if (snap.empty) {
+            const ficha = await this.sincronizarConBackendOStore(fbUser, token);
+            if (!ficha || !ficha.activo) {
               await this.logout();
               return;
             }
-
-            const userData = snap.docs[0].data();
-            const user: User = {
-              username: userData['username'] || fbUser.displayName || 'wolftei',
-              email: fbUser.email || undefined,
-              uid: fbUser.uid,
-            };
-            this.setSession(user, token);
+            this.setSession(ficha, token);
+            this.sesionBackendLista$.next(true);
           } catch (err) {
-            console.warn('Error verificando usuario en onAuthStateChanged:', err);
+            console.warn('Error sincronizando sesión con backend:', err);
           }
-        } else if (!this.getStoredUser()) {
-          this.clearSession();
+        } else {
+          this.sesionBackendLista$.next(false);
+          if (!this.getStoredUser()) {
+            this.clearSession();
+          }
         }
       });
     }
+  }
+
+  private async sincronizarConBackendOStore(
+    fbUser: FirebaseUser,
+    token: string,
+    rawUsernameFallback?: string
+  ): Promise<UsuarioSistema | null> {
+    const projectId = this.firebaseService.app?.options?.projectId;
+    const apiKey = this.firebaseService.app?.options?.apiKey;
+
+    if (!this.esEntornoTauri || !projectId) {
+      throw {
+        code: 'auth/user-not-authorized',
+        message: 'La aplicación requiere ejecutarse dentro del contenedor de escritorio Tauri (backend Rust).',
+      };
+    }
+
+    const { invoke } = await import('@tauri-apps/api/core');
+    const dto = await invoke<SesionActivaDto>('sincronizar_sesion_backend', {
+      projectId,
+      apiKey: apiKey || null,
+      idToken: token,
+      uid: fbUser.uid,
+      email: fbUser.email || null,
+      username: rawUsernameFallback || fbUser.displayName || null,
+    });
+    this.permisosBackend.set(new Set(dto.permisos));
+    return dto.usuario;
   }
 
   /**
@@ -114,18 +173,12 @@ export class AuthService {
 
       const fbUser = userCredential.user;
 
-      // 2. Control de Acceso (RBAC / Whitelist): verificar que el usuario esté autorizado en Firestore
-      const colRef = collection(this.firebaseService.db, this.USERS_COLLECTION);
-      const qEmail = query(colRef, where('email', '==', fbUser.email));
-      let snap = await getDocs(qEmail);
+      const token = await fbUser.getIdToken();
 
-      // Si no coincide por email, verificar por username
-      if (snap.empty) {
-        const qUsername = query(colRef, where('username', '==', rawUsername));
-        snap = await getDocs(qUsername);
-      }
+      // 2. Control de Acceso en Backend Rust (RBAC / Whitelist): valida identidad y devuelve permisos autorizados
+      const user = await this.sincronizarConBackendOStore(fbUser, token, rawUsername);
 
-      if (snap.empty) {
+      if (!user) {
         await signOut(this.firebaseService.auth);
         throw {
           code: 'auth/user-not-authorized',
@@ -133,15 +186,16 @@ export class AuthService {
         };
       }
 
-      const userData = snap.docs[0].data();
-      const token = await fbUser.getIdToken();
-      const user: User = {
-        username: userData['username'] || rawUsername,
-        email: fbUser.email || email,
-        uid: fbUser.uid,
-      };
+      if (!user.activo) {
+        await signOut(this.firebaseService.auth);
+        throw {
+          code: 'auth/user-not-authorized',
+          message: 'Acceso denegado: tu cuenta se encuentra deshabilitada por administración.',
+        };
+      }
 
       this.setSession(user, token);
+      this.sesionBackendLista$.next(true);
 
       return {
         message: 'Login exitoso',
@@ -205,14 +259,20 @@ export class AuthService {
   }
 
   /**
-   * Cierra la sesión en Firebase y limpia el almacenamiento local.
+   * Cierra la sesión en el backend Rust, Firebase y almacenamiento local.
    */
   async logout(): Promise<void> {
     try {
+      if (this.esEntornoTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('cerrar_sesion_backend').catch(() => {});
+      }
       await signOut(this.firebaseService.auth);
     } catch (e) {
       console.warn('Error cerrando sesión en Firebase:', e);
     } finally {
+      this.permisosBackend.set(null);
+      this.sesionBackendLista$.next(false);
       this.clearSession();
     }
   }
@@ -233,6 +293,40 @@ export class AuthService {
     return this.isAuthenticated();
   }
 
+  /** Evalúa si el usuario actual cuenta con un permiso específico del sistema. */
+  tienePermiso(permiso: PermisoSistema): boolean {
+    const backendSet = this.permisosBackend();
+    if (backendSet) {
+      return !!this.currentUser()?.activo && backendSet.has(permiso);
+    }
+    return tienePermiso(this.currentUser(), permiso);
+  }
+
+  /** Evalúa si el usuario actual posee al menos uno de los permisos indicados. */
+  tieneAlgunPermiso(permisos: readonly PermisoSistema[]): boolean {
+    if (permisos.length === 0) return !!this.currentUser()?.activo;
+    const backendSet = this.permisosBackend();
+    if (backendSet) {
+      return !!this.currentUser()?.activo && permisos.some((p) => backendSet.has(p));
+    }
+    return tieneAlgunPermiso(this.currentUser(), permisos);
+  }
+
+  /** Evalúa si el usuario puede operar sobre un departamento completo. */
+  puedeVerDepartamento(departamentoId: DepartamentoCodigo): boolean {
+    return puedeVerDepartamento(this.currentUser(), departamentoId);
+  }
+
+  /** Evalúa si el usuario puede ver y operar un área específica. */
+  puedeVerArea(departamentoId: DepartamentoCodigo, areaId: AreaCodigo): boolean {
+    return puedeVerArea(this.currentUser(), departamentoId, areaId);
+  }
+
+  /** Ruta inicial dedicada según jerarquía (transversal vs departamento/área). */
+  rutaInicioUsuario(): string {
+    return resolverRutaInicioUsuario(this.currentUser());
+  }
+
   private setSession(user: User, token: string): void {
     localStorage.setItem(this.USER_KEY, JSON.stringify(user));
     localStorage.setItem(this.TOKEN_KEY, token);
@@ -251,7 +345,8 @@ export class AuthService {
     const userStr = localStorage.getItem(this.USER_KEY);
     if (!userStr) return null;
     try {
-      return JSON.parse(userStr);
+      const parsed = JSON.parse(userStr) as Record<string, unknown>;
+      return normalizarUsuarioSistema(parsed);
     } catch {
       return null;
     }

@@ -1,6 +1,7 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, inject, NgZone, OnDestroy, OnInit, signal } from '@angular/core';
 import { CommonModule, CurrencyPipe, DatePipe } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatCardModule } from '@angular/material/card';
@@ -19,6 +20,8 @@ import { PropuestasService, Propuesta } from '../../../../service/propuestas.ser
 import { PagosService, Pago } from '../../../../service/pagos.service';
 import { ClientesService, Cliente } from '../../../../service/clientes.service';
 import { InformesTecnicosService, InformeTecnico } from '../../../../service/informes-tecnicos.service';
+import { CalendarioService, EventoPropioCalendario } from '../../../../service/calendario.service';
+import { META_CATEGORIAS_EVENTO } from '../../../../core/agenda/agenda-modelo.util';
 
 import { generateContractPDF, generateNDAPDF } from '../../../../utils/contract-pdf-generator';
 import { generateActaGarantiaPDF } from '../../../../utils/acta-garantia-pdf-generator';
@@ -27,6 +30,12 @@ import { generarArchivoICS, HitoCalendario } from '../../../../utils/ical-genera
 import { BovedaCredencialesDialogComponent } from '../boveda-dialog/boveda-dialog.component';
 import { NuevaVersionDialogComponent } from '../nueva-version-dialog/nueva-version-dialog.component';
 import { RegistrarPagoDialogComponent, RegistrarPagoDialogData } from '../../propuestas/detalle-propuesta/registrar-pago-dialog/registrar-pago-dialog.component';
+import {
+  EventoCalendarioDialogComponent,
+  EventoCalendarioDialogData,
+} from '../../calendario/evento-calendario-dialog/evento-calendario-dialog.component';
+import { TableroDesarrolloComponent } from '../tablero-desarrollo/tablero-desarrollo.component';
+import { BitacoraProyectoComponent } from '../../flujo/bitacora-proyecto.component';
 
 export interface ProyectoView extends Proyecto {
   clientName?: string;
@@ -35,11 +44,13 @@ export interface ProyectoView extends Proyecto {
 }
 
 const ESTADOS_PROYECTO = [
-  { id: 'esperando_anticipo', label: 'Esperando Pago',  color: '#f59e0b', icon: 'pending_actions' },
-  { id: 'en_progreso',        label: 'En Desarrollo',   color: '#3b82f6', icon: 'engineering' },
-  { id: 'testing',            label: 'QA / Testing',    color: '#8b5cf6', icon: 'rule' },
-  { id: 'entregado',          label: 'Entregado',       color: '#10b981', icon: 'task_alt' },
-  { id: 'archivado',          label: 'Archivado',       color: '#94a3b8', icon: 'archive' }
+  { id: 'esperando_anticipo',   label: 'Esperando Pago',        color: '#f59e0b', icon: 'pending_actions' },
+  { id: 'en_progreso',          label: 'En Desarrollo',         color: '#3b82f6', icon: 'engineering' },
+  { id: 'testing',              label: 'QA / Testing',          color: '#8b5cf6', icon: 'rule' },
+  { id: 'demo_cliente',         label: 'Demo con Cliente',      color: '#00e5ff', icon: 'smart_display' },
+  { id: 'pago_final_pendiente', label: 'Cobro Final / Entrega', color: '#eab308', icon: 'payments' },
+  { id: 'entregado',            label: 'Entregado',             color: '#10b981', icon: 'task_alt' },
+  { id: 'archivado',            label: 'Archivado',             color: '#94a3b8', icon: 'archive' }
 ];
 
 @Component({
@@ -61,22 +72,28 @@ const ESTADOS_PROYECTO = [
     MatSnackBarModule,
     MatDialogModule,
     MatDividerModule,
-    MatChipsModule
+    MatChipsModule,
+    TableroDesarrolloComponent,
+    BitacoraProyectoComponent
   ],
   templateUrl: './detalle-proyecto.component.html',
   styleUrls: ['./detalle-proyecto.component.scss']
 })
-export class DetalleProyectoComponent implements OnInit {
+export class DetalleProyectoComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private snackBar = inject(MatSnackBar);
   private dialog = inject(MatDialog);
+  private ngZone = inject(NgZone);
 
   private proyectosService = inject(ProyectosService);
   private propuestasService = inject(PropuestasService);
   private pagosService = inject(PagosService);
   private clientesService = inject(ClientesService);
   private informesService = inject(InformesTecnicosService);
+  private calendarioService = inject(CalendarioService);
+
+  private subEventosProyecto?: Subscription;
 
   cargando = signal<boolean>(true);
   proyecto = signal<ProyectoView | null>(null);
@@ -84,6 +101,10 @@ export class DetalleProyectoComponent implements OnInit {
   informe = signal<InformeTecnico | null>(null);
   cliente = signal<Cliente | null>(null);
   pagos = signal<Pago[]>([]);
+  eventosProyecto = signal<EventoPropioCalendario[]>([]);
+  editandoHitos = signal<boolean>(false);
+
+  readonly metaCategorias = META_CATEGORIAS_EVENTO;
 
   estadosValidos = ESTADOS_PROYECTO;
   columnasPagos: string[] = ['receipt', 'date', 'concept', 'method', 'amount', 'actions'];
@@ -92,9 +113,17 @@ export class DetalleProyectoComponent implements OnInit {
     const id = this.route.snapshot.paramMap.get('id');
     if (id) {
       this.cargarProyecto(id);
+      this.subEventosProyecto = this.calendarioService.listenEventosProyecto(id).subscribe({
+        next: (evs) => this.ngZone.run(() => this.eventosProyecto.set(evs)),
+        error: () => {},
+      });
     } else {
       this.router.navigate(['/dashboard/proyectos']);
     }
+  }
+
+  ngOnDestroy(): void {
+    this.subEventosProyecto?.unsubscribe();
   }
 
   cargarProyecto(id: string): void {
@@ -459,5 +488,78 @@ export class DetalleProyectoComponent implements OnInit {
 
     generarArchivoICS(hitos, `WolfTeI_${p.title.replace(/\s+/g, '_')}`);
     this.snackBar.open('📅 Cronograma exportado a formato iCalendar (.ics) para Windows Calendar / Outlook.', 'Cerrar', { duration: 4000 });
+  }
+
+  /** Abre el modal contextual atado al proyecto/cliente para agendar una cita, demo o entrega. */
+  abrirAgendarCitaProyecto(): void {
+    const p = this.proyecto();
+    if (!p?.id) return;
+
+    this.dialog.open(EventoCalendarioDialogComponent, {
+      width: '500px',
+      maxWidth: '94vw',
+      data: {
+        proyecto: {
+          id: p.id,
+          title: p.title,
+          clientId: p.clientId,
+          clientName: p.clientName || this.cliente()?.name,
+        },
+      } as EventoCalendarioDialogData,
+    });
+  }
+
+  /** Edita o reprograma una cita o entrega vinculada al proyecto. */
+  editarCitaProyecto(ev: EventoPropioCalendario): void {
+    const p = this.proyecto();
+    this.dialog.open(EventoCalendarioDialogComponent, {
+      width: '500px',
+      maxWidth: '94vw',
+      data: {
+        evento: ev,
+        proyecto: p?.id
+          ? {
+              id: p.id,
+              title: p.title,
+              clientId: p.clientId,
+              clientName: p.clientName || this.cliente()?.name,
+            }
+          : undefined,
+      } as EventoCalendarioDialogData,
+    });
+  }
+
+  /** Elimina una cita puntual de la agenda del proyecto. */
+  eliminarCitaProyecto(ev: EventoPropioCalendario): void {
+    if (!ev.id) return;
+    if (!window.confirm(`¿Eliminar "${ev.titulo}" de la agenda del proyecto?`)) return;
+    this.calendarioService.eliminarEvento(ev.id).subscribe({
+      next: () => this.snackBar.open('Cita eliminada del proyecto.', '', { duration: 2500 }),
+      error: () => this.snackBar.open('No se pudo eliminar la cita.', 'Cerrar', { duration: 3000 }),
+    });
+  }
+
+  /** Actualiza y mueve directamente una fecha de hito principal del proyecto. */
+  actualizarFechaHito(
+    campo: 'fechaVistaPrevia' | 'fechaDemo' | 'fechaMvp' | 'fechaEntrega',
+    valor: string
+  ): void {
+    const p = this.proyecto();
+    if (!p?.id) return;
+    const limpio = valor?.trim() ? valor.trim() : null;
+
+    this.calendarioService.actualizarHitoProyecto(p.id, campo, limpio).subscribe({
+      next: () => {
+        this.proyecto.set({ ...p, [campo]: limpio });
+        this.snackBar.open('📅 Fecha de hito actualizada y sincronizada desde backend.', '', {
+          duration: 2800,
+        });
+      },
+      error: () => {
+        this.snackBar.open('No se pudo actualizar la fecha del hito.', 'Cerrar', {
+          duration: 3000,
+        });
+      },
+    });
   }
 }

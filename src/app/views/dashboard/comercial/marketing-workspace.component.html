@@ -1,0 +1,172 @@
+<mat-tab-group animationDuration="180ms" class="mkt-tabs">
+  <!-- ── TAB 1: REPUTACIÓN, RESEÑAS Y VITRINA WEB ── -->
+  <mat-tab label="Reseñas, Estrellas y Vitrina">
+    <div class="mkt-wrap">
+      <div class="mkt-kpis">
+        <mat-card class="mkt-kpi">
+          <mat-icon>star</mat-icon>
+          <div>
+            <span>Calificación Promedio</span>
+            <strong>{{ promedioEstrellas() }} / 5.0</strong>
+          </div>
+        </mat-card>
+        <mat-card class="mkt-kpi">
+          <mat-icon>reviews</mat-icon>
+          <div>
+            <span>Reseñas Recibidas</span>
+            <strong>{{ resenas().length }}</strong>
+          </div>
+        </mat-card>
+        <mat-card class="mkt-kpi">
+          <mat-icon>public</mat-icon>
+          <div>
+            <span>Publicadas en Web</span>
+            <strong>{{ resenasPublicadasCount() }}</strong>
+          </div>
+        </mat-card>
+        <mat-card class="mkt-kpi">
+          <mat-icon>groups</mat-icon>
+          <div>
+            <span>Contactos de Campaña</span>
+            <strong>{{ clientes().length }}</strong>
+          </div>
+        </mat-card>
+      </div>
+
+      <mat-card class="stats-strip-card">
+        <div class="stat-pill">
+          <span>Consultas Web Entrantes</span>
+          <strong>{{ estadisticasCampana().mensajesWeb }}</strong>
+        </div>
+        <div class="stat-pill">
+          <span>Propuestas Totales / Ganadas</span>
+          <strong>{{ estadisticasCampana().ganadas }} / {{ estadisticasCampana().propuestasTotales }}</strong>
+        </div>
+        <div class="stat-pill">
+          <span>Tasa de Conversión Global</span>
+          <strong>{{ estadisticasCampana().tasaCierre }}%</strong>
+        </div>
+        <div class="stat-pill">
+          <span>Reseñas 5 Estrellas</span>
+          <strong>{{ estadisticasCampana().cincoEstrellas }}</strong>
+        </div>
+      </mat-card>
+
+      @if (resenas().length === 0) {
+        <mat-card class="mkt-empty">
+          <mat-icon>rate_review</mat-icon>
+          <h3>Todavía no hay reseñas completadas por clientes</h3>
+          <p>Cuando un cliente responda la encuesta de entrega, podrás moderarla acá y publicarla en la web.</p>
+        </mat-card>
+      } @else {
+        <div class="reviews-grid">
+          @for (r of resenas(); track r.proyectoId) {
+            <mat-card class="review-card" [class.is-live]="r.publicada">
+              <div class="rev-top">
+                <div>
+                  <strong>{{ r.clientName }}</strong>
+                  <small>{{ r.proyectoTitle }} · {{ r.fecha ? (r.fecha | date: 'dd/MM/yyyy') : '-' }}</small>
+                </div>
+                <span class="stars-pill">★ {{ r.stars }}.0</span>
+              </div>
+
+              <p class="rev-comment">"{{ r.comment }}"</p>
+
+              <div class="rev-actions">
+                <mat-slide-toggle
+                  [checked]="r.publicada"
+                  (change)="alternarVitrina(r, $event.checked)"
+                >
+                  {{ r.publicada ? 'Visible en wolftei.com.ar' : 'Oculta en Web' }}
+                </mat-slide-toggle>
+
+                <button mat-stroked-button type="button" (click)="copiarTestimonioSocial(r)">
+                  <mat-icon>content_copy</mat-icon> Copiar para Redes
+                </button>
+              </div>
+            </mat-card>
+          }
+        </div>
+      }
+    </div>
+  </mat-tab>
+
+  <!-- ── TAB 2: CAMPAÑAS, AUDIENCIA Y PROMOCIONES WEB ── -->
+  <mat-tab label="Campañas y Promociones Web">
+    <div class="mkt-wrap">
+      <div class="campaigns-grid">
+        <mat-card class="promo-card">
+          <h3>Banner / Promoción Activa en Web Pública</h3>
+          <p class="sub">Controlá las campañas de descuento publicadas en la landing de WolfTeI.</p>
+
+          <form [formGroup]="formPromo" (ngSubmit)="guardarPromocionWeb()" class="promo-form">
+            <mat-slide-toggle formControlName="promoActive">
+              Activar campaña promocional en web
+            </mat-slide-toggle>
+
+            <div class="promo-row">
+              <mat-form-field appearance="outline">
+                <mat-label>% Descuento</mat-label>
+                <input matInput type="number" formControlName="discountPercentage" />
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Fecha límite (opcional)</mat-label>
+                <input matInput type="date" formControlName="promoEndDate" />
+              </mat-form-field>
+            </div>
+
+            <button mat-flat-button color="primary" type="submit" [disabled]="guardandoPromo()">
+              <mat-icon>campaign</mat-icon>
+              {{ guardandoPromo() ? 'Publicando...' : 'Guardar Campaña Web' }}
+            </button>
+          </form>
+        </mat-card>
+
+        <mat-card class="audience-card">
+          <div class="aud-head">
+            <div>
+              <h3>Base de Audiencia para Publicidad ({{ audienciaFiltrada().length }})</h3>
+              <p class="sub">Clientes segmentables para Meta Ads, Email Marketing y seguimiento comercial.</p>
+            </div>
+            <button mat-stroked-button type="button" (click)="copiarEmailsAudiencia()">
+              <mat-icon>mail</mat-icon> Copiar Emails ({{ audienciaFiltrada().length }})
+            </button>
+          </div>
+
+          <mat-form-field appearance="outline" class="full-w">
+            <mat-label>Filtrar audiencia por nombre, empresa o email</mat-label>
+            <input
+              matInput
+              [ngModel]="filtroAudiencia()"
+              (ngModelChange)="filtroAudiencia.set($event)"
+            />
+          </mat-form-field>
+
+          <div class="audience-list">
+            @for (cli of audienciaFiltrada(); track cli.id || cli.name) {
+              <div class="aud-row">
+                <div>
+                  <strong>{{ cli.name }}</strong>
+                  <small>{{ cli.company || 'Particular' }} · {{ cli.email || 'Sin email' }} · {{ cli.phone || 'Sin tel.' }}</small>
+                </div>
+                <button mat-stroked-button type="button" (click)="contactarCampanaWhatsApp(cli)">
+                  <mat-icon>chat</mat-icon> WhatsApp
+                </button>
+              </div>
+            }
+          </div>
+        </mat-card>
+      </div>
+    </div>
+  </mat-tab>
+
+  <!-- ── TAB 3: MENSAJES WEB Y LEADS ── -->
+  <mat-tab label="Mensajes Web y Leads">
+    <app-messages></app-messages>
+  </mat-tab>
+
+  <!-- ── TAB 4: APPS & TIENDAS ── -->
+  <mat-tab label="Apps & Tiendas">
+    <app-apps-stores></app-apps-stores>
+  </mat-tab>
+</mat-tab-group>

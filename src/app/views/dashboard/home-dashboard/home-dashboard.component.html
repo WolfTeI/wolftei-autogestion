@@ -1,132 +1,148 @@
 <div class="dashboard-home">
-  <div class="home-header">
+  <!-- ── CABECERA EJECUTIVA ── -->
+  <header class="home-header">
     <div>
-      <h1>Panel de Control</h1>
-      <p class="subtitle">Resumen operativo y métricas financieras de WolfTeI</p>
+      <span class="eyebrow">TORRE DE CONTROL GLOBAL // WOLFTEI</span>
+      <h1>Resumen Ejecutivo</h1>
+      <p class="subtitle">Pulso financiero real, embudo operativo completo y cuellos de botella por departamento.</p>
     </div>
 
     <div class="header-actions">
-      <button mat-stroked-button color="primary" (click)="exportarCSV()" matTooltip="Exportar histórico a Excel / CSV">
-        <mat-icon>download</mat-icon> Exportar Balance
+      <button mat-stroked-button color="primary" (click)="exportarCSV()" matTooltip="Exportar cartera a Excel / CSV">
+        <mat-icon>download</mat-icon> Exportar CSV
       </button>
-      <button mat-flat-button color="primary" routerLink="/dashboard/propuestas/nueva">
-        <mat-icon>add</mat-icon> Nueva Propuesta
+      <button mat-flat-button color="primary" routerLink="/dashboard/area/DIR/DIR_GRAL">
+        <mat-icon>shield</mat-icon> Ir a Dirección General
       </button>
     </div>
-  </div>
+  </header>
 
-  <!-- Métricas Principales -->
-  <div class="stats-grid">
-    @for (stat of stats; track stat.title) {
-      <mat-card class="stat-card">
-        <div
-          class="icon-wrapper"
-          [style.background-color]="stat.color + '20'"
-          [style.color]="stat.color"
-        >
-          <mat-icon>{{ stat.icon }}</mat-icon>
-        </div>
-        <div class="stat-info">
-          <span class="count">{{ stat.count }}</span>
-          <span class="title">{{ stat.title }}</span>
+  @if (pulso(); as p) {
+    <!-- ── 1. PULSO FINANCIERO REAL Y CONVERSIÓN ── -->
+    <section class="finance-pulse-grid">
+      <mat-card class="pulse-card cobrado">
+        <div class="pulse-icon"><mat-icon>savings</mat-icon></div>
+        <div class="pulse-data">
+          <span class="pulse-label">Caja Cobrada Real</span>
+          <strong class="pulse-val">{{ p.cobradoUSD | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
+          <small>{{ p.cobradoARS | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS acreditados</small>
         </div>
       </mat-card>
-    }
-  </div>
 
-  <!-- KPIs Financieros y de Conversión -->
-  <div class="financial-section">
-    <mat-card class="kpi-card conversion">
-      <div class="kpi-icon-wrap">
-        <mat-icon>trending_up</mat-icon>
+      <mat-card class="pulse-card pendiente">
+        <div class="pulse-icon"><mat-icon>pending_actions</mat-icon></div>
+        <div class="pulse-data">
+          <span class="pulse-label">Por Cobrar (Señas / Saldos)</span>
+          <strong class="pulse-val">{{ p.pendienteCobroUSD | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
+          <small>{{ p.pendienteCobroARS | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS pendientes en calle</small>
+        </div>
+      </mat-card>
+
+      <mat-card class="pulse-card neto">
+        <div class="pulse-icon"><mat-icon>account_balance_wallet</mat-icon></div>
+        <div class="pulse-data">
+          <span class="pulse-label">Margen Neto (Ingresos - Egresos)</span>
+          <strong class="pulse-val">{{ p.netoUSD | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
+          <small>Egresos: USD {{ p.gastosUSD | currency: 'USD' : 'symbol' : '1.0-0' }} · ARS {{ p.gastosARS | currency: 'ARS' : 'symbol' : '1.0-0' }}</small>
+        </div>
+      </mat-card>
+
+      <mat-card class="pulse-card conversion">
+        <div class="pulse-icon"><mat-icon>trending_up</mat-icon></div>
+        <div class="pulse-data">
+          <span class="pulse-label">Conversión y Cartera</span>
+          <strong class="pulse-val">{{ p.tasaConversion }}% cierre</strong>
+          <small>{{ p.proyectosActivos }} proyectos activos · {{ clientes().length }} clientes</small>
+        </div>
+      </mat-card>
+    </section>
+
+    <!-- ── 2. EMBUDO EN VIVO DE TODA LA OPERACIÓN ── -->
+    <section class="funnel-section">
+      <div class="sec-head">
+        <div>
+          <h2>Embudo Operativo en Tiempo Real</h2>
+          <p>Desde relevamiento en Arquitectura hasta cobro final contra Demo aprobada.</p>
+        </div>
+        <span class="sec-pill">{{ p.propuestasAceptadas }}/{{" "}}{{ p.propuestasTotales }} cerradas</span>
       </div>
-      <div class="kpi-content">
-        <span class="kpi-label">Tasa de Conversión</span>
-        <strong class="kpi-val">{{ tasaConversion }}%</strong>
-        <small class="kpi-sub">Presupuestos aceptados sobre el total emitido</small>
+
+      <div class="funnel-track">
+        @for (etapa of p.embudoEtapas; track etapa.id) {
+          <a class="funnel-step" [routerLink]="etapa.ruta" [style.--step-color]="etapa.color">
+            <span class="step-group">{{ etapa.grupo | uppercase }}</span>
+            <strong class="step-count">{{ etapa.count }}</strong>
+            <span class="step-label">{{ etapa.label }}</span>
+          </a>
+        }
       </div>
-    </mat-card>
+    </section>
 
-    <mat-card class="kpi-card usd">
-      <div class="kpi-icon-wrap">
-        <mat-icon>monetization_on</mat-icon>
-      </div>
-      <div class="kpi-content">
-        <span class="kpi-label">Contratado en Dólares</span>
-        <strong class="kpi-val">{{ totalContratadoUSD | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
-        <small class="kpi-sub">Total de contratos cerrados en divisa extranjera</small>
-      </div>
-    </mat-card>
-
-    <mat-card class="kpi-card ars">
-      <div class="kpi-icon-wrap">
-        <mat-icon>payments</mat-icon>
-      </div>
-      <div class="kpi-content">
-        <span class="kpi-label">Contratado en Pesos</span>
-        <strong class="kpi-val">{{ totalContratadoARS | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</strong>
-        <small class="kpi-sub">Total de contratos cerrados en moneda local</small>
-      </div>
-    </mat-card>
-  </div>
-
-  <!-- Accesos Rápidos Operativos -->
-  <div class="quick-access-section">
-    <h2>Operaciones Frecuentes</h2>
-    <div class="quick-grid">
-      <mat-card class="quick-card" routerLink="/dashboard/propuestas">
-        <mat-icon color="primary">description</mat-icon>
-        <div class="quick-text">
-          <h3>Propuestas Comerciales</h3>
-          <p>Gestionar presupuestos, registrar cobros y descargar PDF</p>
+    <!-- ── 3. RADAR DE CUELLOS DE BOTELLA + SEMÁFOROS POR DEPARTAMENTO ── -->
+    <section class="radar-dept-grid">
+      <mat-card class="radar-card">
+        <div class="sec-head">
+          <div>
+            <h2>Radar de Cuellos de Botella</h2>
+            <p>Acciones retenidas o listas para pasar de área ahora mismo.</p>
+          </div>
+          <span class="alert-count-badge" [class.has-alerts]="p.alertasCuelloBotella.length > 0">
+            {{ p.alertasCuelloBotella.length }} alertas
+          </span>
         </div>
-        <mat-icon class="arrow-icon">chevron_right</mat-icon>
+
+        @if (p.alertasCuelloBotella.length === 0) {
+          <div class="radar-clean">
+            <mat-icon>verified</mat-icon>
+            <div>
+              <strong>Sin cuellos de botella críticos</strong>
+              <p>Todos los departamentos están al día con las etapas activas.</p>
+            </div>
+          </div>
+        } @else {
+          <div class="radar-list">
+            @for (alerta of p.alertasCuelloBotella; track alerta.id) {
+              <div class="radar-row" [class]="'sev-' + alerta.severidad">
+                <div class="radar-body">
+                  <span class="dept-pill">{{ alerta.departamento }}</span>
+                  <strong>{{ alerta.titulo }}</strong>
+                  <small>{{ alerta.detalle }}</small>
+                </div>
+                <button mat-stroked-button color="primary" [routerLink]="alerta.ruta">
+                  {{ alerta.ctaLabel }}
+                </button>
+              </div>
+            }
+          </div>
+        }
       </mat-card>
 
-      <mat-card class="quick-card" routerLink="/dashboard/proyectos">
-        <mat-icon style="color: #8b5cf6;">view_kanban</mat-icon>
-        <div class="quick-text">
-          <h3>Tablero de Proyectos</h3>
-          <p>Seguimiento ágil en Kanban y solicitud de encuestas post-entrega</p>
+      <mat-card class="semaforo-card">
+        <div class="sec-head">
+          <div>
+            <h2>Estado por Departamento</h2>
+            <p>Acceso directo a cada área con su carga actual.</p>
+          </div>
         </div>
-        <mat-icon class="arrow-icon">chevron_right</mat-icon>
-      </mat-card>
 
-      <mat-card class="quick-card" routerLink="/dashboard/calendario">
-        <mat-icon style="color: #06b6d4;">calendar_month</mat-icon>
-        <div class="quick-text">
-          <h3>Calendario de Hitos</h3>
-          <p>Entregas MVP, demos, alertas nativas de Windows y exportación a Calendario</p>
+        <div class="semaforo-list">
+          @for (dep of p.semaforosDepartamentos; track dep.codigo) {
+            <a class="semaforo-row" [routerLink]="dep.ruta" [style.--dep-color]="dep.color">
+              <div class="dep-icon"><mat-icon>{{ dep.icono }}</mat-icon></div>
+              <div class="dep-info">
+                <div class="dep-top">
+                  <strong>{{ dep.nombre }}</strong>
+                  <span class="status-dot" [class]="'st-' + dep.estado">
+                    {{ dep.estado === 'critico' ? 'Atención Cobro' : (dep.estado === 'atencion' ? 'En Movimiento' : 'Estable') }}
+                  </span>
+                </div>
+                <small>{{ dep.cargaLabel }}</small>
+              </div>
+              <mat-icon class="arrow">chevron_right</mat-icon>
+            </a>
+          }
         </div>
-        <mat-icon class="arrow-icon">chevron_right</mat-icon>
       </mat-card>
-
-      <mat-card class="quick-card" routerLink="/dashboard/clientes">
-        <mat-icon style="color: #10b981;">people</mat-icon>
-        <div class="quick-text">
-          <h3>Directorio de Clientes</h3>
-          <p>CRM, contacto directo por WhatsApp y Contratos Marco con NDA</p>
-        </div>
-        <mat-icon class="arrow-icon">chevron_right</mat-icon>
-      </mat-card>
-
-      <mat-card class="quick-card" routerLink="/dashboard/finanzas">
-        <mat-icon style="color: #f59e0b;">payments</mat-icon>
-        <div class="quick-text">
-          <h3>Finanzas & Reputación</h3>
-          <p>Cuentas corrientes, recibos en PDF y moderación de opiniones</p>
-        </div>
-        <mat-icon class="arrow-icon">chevron_right</mat-icon>
-      </mat-card>
-
-      <mat-card class="quick-card" routerLink="/dashboard/apps-stores">
-        <mat-icon style="color: #38bdf8;">storefront</mat-icon>
-        <div class="quick-text">
-          <h3>Apps & Tiendas</h3>
-          <p>Métricas de Play Store, Microsoft Store y proyección estratégica</p>
-        </div>
-        <mat-icon class="arrow-icon">chevron_right</mat-icon>
-      </mat-card>
-    </div>
-  </div>
+    </section>
+  }
 </div>

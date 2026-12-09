@@ -1,0 +1,141 @@
+.bit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 16px;
+  padding: 12px 0;
+}
+
+.bit-card {
+  padding: 18px;
+  background: rgba(12, 18, 28, 0.88);
+  border: 1px solid var(--dept-border, rgba(0, 255, 156, 0.22));
+}
+
+.bit-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+
+  mat-icon {
+    color: var(--dept-accent, #00ff9c);
+  }
+
+  h3 {
+    margin: 0;
+    color: #f8fafc;
+    font-size: 1.02rem;
+  }
+
+  p {
+    margin: 2px 0 0;
+    font-size: 0.78rem;
+    color: #94a3b8;
+  }
+}
+
+.bit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.full-w {
+  width: 100%;
+}
+
+.manual-box {
+  padding: 12px;
+  border-radius: 8px;
+  background: rgba(0, 229, 255, 0.08);
+  border: 1px solid rgba(0, 229, 255, 0.25);
+  margin-bottom: 12px;
+
+  strong {
+    display: block;
+    font-size: 0.78rem;
+    color: #67e8f9;
+    margin-bottom: 4px;
+  }
+
+  p {
+    margin: 0;
+    font-size: 0.82rem;
+    color: #e2e8f0;
+    white-space: pre-line;
+  }
+}
+
+.bit-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.bit-row {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+
+  .bit-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+
+    .route-pill {
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: rgba(0, 255, 156, 0.14);
+      color: #5bffbe;
+    }
+
+    small {
+      font-size: 0.72rem;
+      color: #94a3b8;
+    }
+  }
+
+  strong {
+    display: block;
+    font-size: 0.86rem;
+    color: #f8fafc;
+  }
+
+  p {
+    margin: 3px 0 0;
+    font-size: 0.8rem;
+    color: #cbd5e1;
+    white-space: pre-line;
+  }
+
+  .demo-link {
+    display: block;
+    margin-top: 4px;
+    color: #38bdf8;
+    font-size: 0.74rem;
+  }
+}
+
+.empty {
+  color: #64748b;
+  font-size: 0.82rem;
+}

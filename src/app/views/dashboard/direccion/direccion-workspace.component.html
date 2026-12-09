@@ -1,0 +1,261 @@
+<div class="dir-shell">
+  <mat-tab-group animationDuration="180ms" class="dir-tabs">
+    <!-- ── 1. SUPERVISIÓN DE PROYECTOS Y TRASPASOS ── -->
+    <mat-tab label="Supervisión de Proyectos y Traspasos">
+      <div class="tab-pad">
+        <div class="filter-bar">
+          <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+            <mat-label>Buscar proyecto, cliente o fase</mat-label>
+            <mat-icon matPrefix>search</mat-icon>
+            <input matInput [ngModel]="filtroProyecto()" (ngModelChange)="filtroProyecto.set($event)" />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="status-filter" subscriptSizing="dynamic">
+            <mat-label>Etapa operativa</mat-label>
+            <mat-select [value]="filtroEstado()" (selectionChange)="filtroEstado.set($event.value)">
+              <mat-option value="todos">Todas las etapas activas</mat-option>
+              @for (st of estadosProyecto; track st.id) {
+                <mat-option [value]="st.id">{{ st.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+
+        @if (proyectosActivosFiltrados().length === 0) {
+          <mat-card class="empty-card">
+            <mat-icon>folder_off</mat-icon>
+            <p>No hay proyectos activos con ese filtro.</p>
+          </mat-card>
+        } @else {
+          <div class="sup-grid">
+            @for (proy of proyectosActivosFiltrados(); track proy.id) {
+              <mat-card class="sup-card">
+                <div class="sup-top">
+                  <div>
+                    <span class="client-tag">{{ proy.clientName || 'Cliente' }}</span>
+                    <h3>{{ proy.title }}</h3>
+                  </div>
+                  <span class="stage-pill" [class]="'st-' + proy.status">
+                    {{ etiquetaEstado(proy.status) }}
+                  </span>
+                </div>
+
+                @if (ultimoHitoBitacora(proy); as hito) {
+                  <div class="hito-box">
+                    <small>{{ hito.areaOrigen }} → {{ hito.areaDestino }} · {{ hito.fechaIso | date: 'dd/MM HH:mm' }}</small>
+                    <strong>{{ hito.titulo }}</strong>
+                  </div>
+                } @else {
+                  <div class="hito-box muted">
+                    <small>Sin notas registradas en bitácora de traspasos todavía.</small>
+                  </div>
+                }
+
+                <div class="sup-actions">
+                  <mat-form-field appearance="outline" class="unlock-select" subscriptSizing="dynamic">
+                    <mat-label>Destrabar / Mover etapa</mat-label>
+                    <mat-select
+                      [value]="proy.status"
+                      (selectionChange)="destrabarEstadoProyecto(proy, $event.value)"
+                    >
+                      @for (st of estadosProyecto; track st.id) {
+                        <mat-option [value]="st.id">{{ st.label }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+
+                  @if (proy.id) {
+                    <button mat-stroked-button color="primary" [routerLink]="['/dashboard/proyectos', proy.id]">
+                      <mat-icon>open_in_new</mat-icon> Expediente
+                    </button>
+                  }
+                </div>
+              </mat-card>
+            }
+          </div>
+        }
+      </div>
+    </mat-tab>
+
+    <!-- ── 2. AUDITORÍA TRANSVERSAL DE DEPARTAMENTOS ── -->
+    <mat-tab label="Auditoría Transversal por Área">
+      <div class="tab-pad audit-grid">
+        <!-- Finanzas -->
+        <mat-card class="audit-card">
+          <div class="audit-head">
+            <mat-icon>account_balance</mat-icon>
+            <div>
+              <h3>Finanzas y Márgenes</h3>
+              <small>Control consolidado de caja, saldos y últimos egresos</small>
+            </div>
+            <button mat-button color="primary" routerLink="/dashboard/area/ADM/ADM_CON">Ir a Finanzas</button>
+          </div>
+
+          <div class="kpi-mini-grid">
+            <div class="mini-kpi">
+              <span>Neto USD</span>
+              <strong>{{ pulso().netoUSD | currency: 'USD' : 'symbol' : '1.0-0' }}</strong>
+            </div>
+            <div class="mini-kpi">
+              <span>Neto ARS</span>
+              <strong>{{ pulso().netoARS | currency: 'ARS' : 'symbol' : '1.0-0' }}</strong>
+            </div>
+            <div class="mini-kpi warn">
+              <span>Pendiente USD</span>
+              <strong>{{ pulso().pendienteCobroUSD | currency: 'USD' : 'symbol' : '1.0-0' }}</strong>
+            </div>
+          </div>
+
+          <h4>Últimos Egresos / Inversiones</h4>
+          <div class="mini-list">
+            @for (g of gastos().slice(0, 4); track g.id || g.concepto) {
+              <div class="mini-row">
+                <span>{{ g.concepto }}</span>
+                <strong>{{ g.monto | currency: g.currency : 'symbol' : '1.0-0' }}</strong>
+              </div>
+            } @empty {
+              <small class="muted-txt">Sin egresos registrados.</small>
+            }
+          </div>
+        </mat-card>
+
+        <!-- Comercial & Arquitectura -->
+        <mat-card class="audit-card">
+          <div class="audit-head">
+            <mat-icon>point_of_sale</mat-icon>
+            <div>
+              <h3>Comercial & Arquitectura</h3>
+              <small>Preventa, descuentos comerciales y reglas de alcance</small>
+            </div>
+            <button mat-button color="primary" routerLink="/dashboard/area/COM/COM_VTA">Ir a Ventas</button>
+          </div>
+
+          <div class="kpi-mini-grid">
+            <div class="mini-kpi">
+              <span>Descuento Prom.</span>
+              <strong>{{ descuentoPromedioComercial() }}%</strong>
+            </div>
+            <div class="mini-kpi">
+              <span>Reglas Blacklist</span>
+              <strong>{{ blacklist().length }}</strong>
+            </div>
+            <div class="mini-kpi">
+              <span>Plantillas Rápidas</span>
+              <strong>{{ plantillasRapidas().length }}</strong>
+            </div>
+          </div>
+
+          <h4>Últimos Relevamientos Ventas ↔ Arquitectura</h4>
+          <div class="mini-list">
+            @for (est of estimaciones().slice(0, 4); track est.id || est.tituloProyecto) {
+              <div class="mini-row">
+                <span>{{ est.tituloProyecto }} ({{ est.clientName }})</span>
+                <small>{{ est.estado }}</small>
+              </div>
+            } @empty {
+              <small class="muted-txt">Sin relevamientos activos.</small>
+            }
+          </div>
+        </mat-card>
+
+        <!-- Legales & Soporte -->
+        <mat-card class="audit-card">
+          <div class="audit-head">
+            <mat-icon>gavel</mat-icon>
+            <div>
+              <h3>Legales, Contratos y Reclamos</h3>
+              <small>Vigencia contractual sin mezcla financiera</small>
+            </div>
+            <button mat-button color="primary" routerLink="/dashboard/area/LEG/LEG_COMP">Ir a Legales</button>
+          </div>
+
+          <div class="kpi-mini-grid">
+            <div class="mini-kpi">
+              <span>Firmas Web</span>
+              <strong>{{ firmasAuditoria().totalWeb }}</strong>
+            </div>
+            <div class="mini-kpi">
+              <span>Firmas Presenciales</span>
+              <strong>{{ firmasAuditoria().totalPresencial }}</strong>
+            </div>
+            <div class="mini-kpi" [class.danger]="reclamosLegalesAbiertos() > 0">
+              <span>Reclamos Abiertos</span>
+              <strong>{{ reclamosLegalesAbiertos() }}</strong>
+            </div>
+          </div>
+
+          <p class="legal-summary">
+            <strong>{{ plantillasLegales().length }}</strong> documentos maestros vigentes listos para Ventas, RRHH y Entregas.
+            <strong>{{ firmasAuditoria().clientesConDossier }}</strong> clientes con expediente probatorio auditado.
+          </p>
+        </mat-card>
+      </div>
+    </mat-tab>
+
+    <!-- ── 3. GOBIERNO DIRECTIVO, COMUNICADOS Y EQUIPO ── -->
+    <mat-tab label="Gobierno Directivo y Equipo">
+      <div class="tab-pad gov-grid">
+        <mat-card class="audit-card">
+          <div class="audit-head">
+            <mat-icon>campaign</mat-icon>
+            <div>
+              <h3>Emitir Comunicado / Meta Global</h3>
+              <small>Impacta en la agenda global y alertas de toda la empresa</small>
+            </div>
+          </div>
+
+          <form [formGroup]="formComunicado" (ngSubmit)="publicarComunicadoGlobal()" class="gov-form">
+            <mat-form-field appearance="outline">
+              <mat-label>Título del comunicado o directiva*</mat-label>
+              <input matInput formControlName="titulo" placeholder="Ej. Cierre Q4 · Revisión de métricas" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Fecha</mat-label>
+              <input matInput type="date" formControlName="fecha" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Detalle / Lineamiento para las áreas*</mat-label>
+              <textarea matInput rows="3" formControlName="descripcion"></textarea>
+            </mat-form-field>
+
+            <button mat-flat-button color="primary" type="submit" [disabled]="enviandoComunicado()">
+              <mat-icon>send</mat-icon> Publicar Directiva Global
+            </button>
+          </form>
+        </mat-card>
+
+        <mat-card class="audit-card">
+          <div class="audit-head">
+            <mat-icon>groups</mat-icon>
+            <div>
+              <h3>Dotación y Estructura WolfTeI</h3>
+              <small>{{ usuariosActivosCount() }} operadores activos en {{ estructura().departamentos.length }} departamentos</small>
+            </div>
+            <button mat-button color="primary" routerLink="/dashboard/area/RH/RH_SEL">Gestionar en RRHH</button>
+          </div>
+
+          <div class="mini-list">
+            @for (u of estructura().usuarios; track u.uid) {
+              <div class="mini-row">
+                <div>
+                  <strong>{{ u.nombreCompleto || u.username }}</strong>
+                  <small class="u-role"> · {{ u.role }} ({{ u.departamentoId || 'GLOBAL' }} / {{ u.areaId || 'TODAS' }})</small>
+                </div>
+                <span class="dot-status" [class.active]="u.activo">{{ u.activo ? 'Activo' : 'Inactivo' }}</span>
+              </div>
+            } @empty {
+              <small class="muted-txt">Cargando estructura organizacional...</small>
+            }
+          </div>
+        </mat-card>
+      </div>
+    </mat-tab>
+
+    <!-- ── 4. HISTÓRICO Y EXPEDIENTES CERRADOS ── -->
+    <mat-tab label="Histórico y Expedientes Cerrados">
+      <app-historico></app-historico>
+    </mat-tab>
+  </mat-tab-group>
+</div>

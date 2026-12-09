@@ -1,34 +1,22 @@
-import { Injectable, inject } from '@angular/core';
-import { Observable, from } from 'rxjs';
+import { Injectable, inject, NgZone } from '@angular/core';
+import { Observable, from, of } from 'rxjs';
+import { AuthService } from './auth.service';
 import {
-  collection,
-  doc,
-  getDocs,
-  getDoc,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  where,
-  limit,
-  orderBy,
-  onSnapshot,
-} from 'firebase/firestore';
-import { FirebaseService } from './firebase.service';
+  crearStreamDesdeBackend,
+  esEntornoTauri,
+  invocarBackend,
+} from '../core/ipc/tauri-ipc.util';
 
-/** Módulo del alcance funcional de la propuesta */
 export interface Modulo {
   name: string;
   description: string;
 }
 
-/** Fase del cronograma de trabajo */
 export interface Fase {
   label: string;
   weeks: string;
 }
 
-/** Ítem de infraestructura */
 export interface InfraItem {
   name: string;
   price: number;
@@ -44,7 +32,6 @@ export interface PricingDetails {
   infrastructureCost: number;
 }
 
-/** Estructura completa de una Propuesta */
 export interface Propuesta {
   id?: string;
   token?: string;
@@ -73,7 +60,6 @@ export interface Propuesta {
   updatedAt?: string;
   viewedAt?: string;
   expiresAt?: string;
-  // Datos que se completan al aceptar
   acceptedAt?: string;
   clientLegalName?: string;
   clientTaxId?: string;
@@ -81,7 +67,6 @@ export interface Propuesta {
   clientEmail?: string;
 }
 
-/** Payload para aceptar una propuesta */
 export interface AceptacionCliente {
   clientLegalName: string;
   clientTaxId: string;
@@ -90,246 +75,110 @@ export interface AceptacionCliente {
 }
 
 /**
- * Servicio de gestión comercial y propuestas conectada directamente con Firestore ('proposals').
+ * Fachada comercial de Propuestas delegada al backend nativo en Rust (`commands/comercial.rs`).
  */
 @Injectable({
   providedIn: 'root',
 })
 export class PropuestasService {
-  private firebaseService = inject(FirebaseService);
-  private readonly COLLECTION_NAME = 'proposals';
+  private authService = inject(AuthService);
+  private ngZone = inject(NgZone);
 
-  /**
-   * Genera un token único y criptográficamente seguro (OWASP A02 - CSPRNG).
-   */
-  private generarTokenSeguro(): string {
-    const arr = new Uint8Array(4);
-    crypto.getRandomValues(arr);
-    const hex = Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
-    return `wlf-${hex}`;
-  }
-
-  /**
-   * Crea una nueva propuesta directamente en Firestore.
-   */
   crear(data: Partial<Propuesta>): Observable<{ id: string; token: string; link: string }> {
-    return from(this.addPropuesta(data));
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
+    }
+    return from(
+      invocarBackend<{ id: string; token: string; link: string }>(
+        this.authService.sesionBackendLista$,
+        'crear_propuesta_backend',
+        { input: data }
+      )
+    );
   }
 
-  private async addPropuesta(data: Partial<Propuesta>): Promise<{ id: string; token: string; link: string }> {
-    const colRef = collection(this.firebaseService.db, this.COLLECTION_NAME);
-    const token = data.token || this.generarTokenSeguro();
-    const now = new Date().toISOString();
-    const validDays = data.validDays || 15;
-    const expiresAt = new Date(Date.now() + validDays * 24 * 60 * 60 * 1000).toISOString();
-
-    const payload = {
-      token,
-      clientId: data.clientId || null,
-      title: data.title || 'Propuesta Comercial',
-      clientPreviewName: data.clientPreviewName || 'Cliente',
-      clientPreviewEmail: data.clientPreviewEmail || null,
-      objective: data.objective || '',
-      modules: data.modules || [],
-      techStack: data.techStack || '',
-      platform: data.platform || '',
-      persistence: data.persistence || '',
-      phases: data.phases || [],
-      totalAmount: data.totalAmount || 0,
-      currency: data.currency || 'USD',
-      paymentTerms: data.paymentTerms || '',
-      validDays,
-      warrantyDays: data.warrantyDays || 30,
-      notes: data.notes || '',
-      discountPercent: data.discountPercent || 0,
-      infrastructureItems: data.infrastructureItems || [],
-      pricingDetails: data.pricingDetails || null,
-      status: data.status || 'borrador',
-      createdAt: now,
-      expiresAt,
-    };
-
-    const docRef = await addDoc(colRef, payload);
-    return {
-      id: docRef.id,
-      token,
-      link: `/propuesta/${token}`,
-    };
-  }
-
-  /**
-   * Escucha el listado completo de propuestas en tiempo real.
-   */
   listenPropuestas(): Observable<Propuesta[]> {
-    return new Observable<Propuesta[]>((observer) => {
-      const colRef = collection(this.firebaseService.db, this.COLLECTION_NAME);
-      const q = query(colRef, orderBy('createdAt', 'desc'));
-
-      const unsubscribe = onSnapshot(
-        q,
-        (snapshot) => {
-          const propuestas = snapshot.docs.map((docSnap) => ({
-            id: docSnap.id,
-            ...(docSnap.data() as Omit<Propuesta, 'id'>),
-          }));
-          observer.next(propuestas);
-        },
-        (error) => {
-          console.warn('Fallback sin orden en listenPropuestas:', error);
-          const unsubsFallback = onSnapshot(
-            colRef,
-            (snapFallback) => {
-              const items = snapFallback.docs.map((d) => ({
-                id: d.id,
-                ...(d.data() as Omit<Propuesta, 'id'>),
-              }));
-              observer.next(items);
-            },
-            (err) => observer.error(err)
-          );
-          return () => unsubsFallback();
-        }
-      );
-
-      return () => unsubscribe();
+    return crearStreamDesdeBackend<Propuesta[]>({
+      sesionLista$: this.authService.sesionBackendLista$,
+      ngZone: this.ngZone,
+      eventoActualizacion: 'propuestas://actualizadas',
+      comandoLista: 'listar_propuestas_backend',
+      fallbackSinTauri: [],
+      pollIntervalMs: 30000,
     });
   }
 
-  /**
-   * Obtiene el listado completo de propuestas desde Firestore.
-   */
   listar(): Observable<Propuesta[]> {
-    return from(this.fetchPropuestas());
+    if (!esEntornoTauri()) return of([]);
+    return from(
+      invocarBackend<Propuesta[]>(this.authService.sesionBackendLista$, 'listar_propuestas_backend')
+    );
   }
 
-  private async fetchPropuestas(): Promise<Propuesta[]> {
-    const colRef = collection(this.firebaseService.db, this.COLLECTION_NAME);
-    let snapshot;
-    try {
-      const q = query(colRef, orderBy('createdAt', 'desc'));
-      snapshot = await getDocs(q);
-    } catch {
-      snapshot = await getDocs(colRef);
-    }
-
-    return snapshot.docs.map((docSnap) => ({
-      id: docSnap.id,
-      ...(docSnap.data() as Omit<Propuesta, 'id'>),
-    }));
-  }
-
-  /**
-   * Obtiene una propuesta por su ID de documento en Firestore.
-   */
   getById(id: string): Observable<Propuesta> {
-    return from(this.fetchPropuestaById(id));
-  }
-
-  private async fetchPropuestaById(id: string): Promise<Propuesta> {
-    const docRef = doc(this.firebaseService.db, this.COLLECTION_NAME, id);
-    const docSnap = await getDoc(docRef);
-
-    if (!docSnap.exists()) {
-      throw new Error('Propuesta no encontrada');
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
     }
-
-    return {
-      id: docSnap.id,
-      ...(docSnap.data() as Omit<Propuesta, 'id'>),
-    };
+    return from(
+      invocarBackend<Propuesta>(this.authService.sesionBackendLista$, 'obtener_propuesta_backend', {
+        id,
+      })
+    );
   }
 
-  /**
-   * Cambia el estado de una propuesta (ej: "en_desarrollo", "finalizado", "cancelado").
-   */
-  cambiarEstado(id: string, status: string): Observable<any> {
-    return from(this.updatePropuestaField(id, { status }));
+  cambiarEstado(id: string, status: string): Observable<{ message: string }> {
+    return this.actualizar(id, { status });
   }
 
-  /**
-   * Actualiza datos de una propuesta existente.
-   */
-  actualizar(id: string, data: Partial<Propuesta>): Observable<any> {
-    return from(this.updatePropuestaField(id, data));
+  actualizar(id: string, data: Partial<Propuesta>): Observable<{ message: string }> {
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
+    }
+    return from(
+      invocarBackend<{ message: string }>(
+        this.authService.sesionBackendLista$,
+        'actualizar_propuesta_backend',
+        { id, patch: data }
+      )
+    );
   }
 
-  private async updatePropuestaField(id: string, data: Partial<Propuesta>): Promise<any> {
-    const docRef = doc(this.firebaseService.db, this.COLLECTION_NAME, id);
-    const { id: _, ...datosActualizados } = data as any;
-    const payload = {
-      ...datosActualizados,
-      updatedAt: new Date().toISOString(),
-    };
-
-    await updateDoc(docRef, payload);
-    return { message: 'Propuesta actualizada correctamente' };
+  eliminar(id: string): Observable<{ message: string }> {
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
+    }
+    return from(
+      invocarBackend<{ message: string }>(
+        this.authService.sesionBackendLista$,
+        'eliminar_propuesta_backend',
+        { id }
+      )
+    );
   }
 
-  /**
-   * Elimina una propuesta por su ID.
-   */
-  eliminar(id: string): Observable<any> {
-    return from(this.deletePropuestaById(id));
-  }
-
-  private async deletePropuestaById(id: string): Promise<any> {
-    const docRef = doc(this.firebaseService.db, this.COLLECTION_NAME, id);
-    await deleteDoc(docRef);
-    return { message: 'Propuesta eliminada correctamente' };
-  }
-
-  /**
-   * Obtiene una propuesta por su token público.
-   */
   getByToken(token: string): Observable<Propuesta> {
-    return from(this.fetchPropuestaByToken(token));
-  }
-
-  private async fetchPropuestaByToken(token: string): Promise<Propuesta> {
-    const colRef = collection(this.firebaseService.db, this.COLLECTION_NAME);
-    const q = query(colRef, where('token', '==', token), limit(1));
-    const snapshot = await getDocs(q);
-
-    if (snapshot.empty) {
-      throw new Error('Propuesta no encontrada');
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
     }
-
-    const docSnap = snapshot.docs[0];
-    return {
-      id: docSnap.id,
-      ...(docSnap.data() as Omit<Propuesta, 'id'>),
-    };
+    return from(
+      invocarBackend<Propuesta>(
+        this.authService.sesionBackendLista$,
+        'obtener_propuesta_token_backend',
+        { token }
+      )
+    );
   }
 
-  /**
-   * Registra la aceptación legal de la propuesta por el cliente.
-   */
-  aceptar(token: string, datos: AceptacionCliente): Observable<any> {
-    return from(this.executeAceptar(token, datos));
-  }
-
-  private async executeAceptar(token: string, datos: AceptacionCliente): Promise<any> {
-    const colRef = collection(this.firebaseService.db, this.COLLECTION_NAME);
-    const q = query(colRef, where('token', '==', token), limit(1));
-    const snapshot = await getDocs(q);
-
-    if (snapshot.empty) {
-      throw new Error('Propuesta no encontrada');
+  aceptar(token: string, datos: AceptacionCliente): Observable<{ message: string }> {
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
     }
-
-    const docSnap = snapshot.docs[0];
-    const docRef = doc(this.firebaseService.db, this.COLLECTION_NAME, docSnap.id);
-
-    await updateDoc(docRef, {
-      status: 'aceptado',
-      acceptedAt: new Date().toISOString(),
-      clientLegalName: datos.clientLegalName,
-      clientTaxId: datos.clientTaxId,
-      clientAddress: datos.clientAddress,
-      clientEmail: datos.clientEmail,
-      updatedAt: new Date().toISOString(),
-    });
-
-    return { message: 'Propuesta aceptada con éxito' };
+    return from(
+      invocarBackend<{ message: string }>(
+        this.authService.sesionBackendLista$,
+        'aceptar_propuesta_backend',
+        { token, datos }
+      )
+    );
   }
 }

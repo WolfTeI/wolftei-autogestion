@@ -61,6 +61,7 @@ export class PropuestasComponent implements OnInit, OnDestroy {
   cargando = signal(true);
   propuestas = signal<Propuesta[]>([]);
   filtroActivo = 'activas';
+  private primeraCargaRealizada = false;
   columnas = ['numero', 'cliente', 'monto', 'estado', 'fecha', 'acciones'];
   estadosValidos = ESTADOS;
 
@@ -105,6 +106,15 @@ export class PropuestasComponent implements OnInit, OnDestroy {
     this.sub = this.propuestasService.listenPropuestas().subscribe({
       next: (data) => {
         this.propuestas.set(data);
+        if (!this.primeraCargaRealizada) {
+          this.primeraCargaRealizada = true;
+          const hayActivas = data.some(
+            (p) => !p.status || p.status === 'borrador' || p.status === 'enviado' || p.status === 'visto'
+          );
+          if (!hayActivas && data.length > 0) {
+            this.filtroActivo = 'todos';
+          }
+        }
         this.cargando.set(false);
       },
       error: (err) => {

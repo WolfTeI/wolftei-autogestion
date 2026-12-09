@@ -1,0 +1,95 @@
+<div class="ventas-shell">
+  <!-- ── RESUMEN OPERATIVO DE VENTAS & SEGUIMIENTO ── -->
+  <div class="ventas-kpis">
+    <mat-card class="vkpi-card">
+      <mat-icon>trending_up</mat-icon>
+      <div>
+        <span>Tasa de Conversión</span>
+        <strong>{{ tasaConversion() }}%</strong>
+        <small>{{ cerradas().length }} cerradas sobre {{ propuestas().length }} totales</small>
+      </div>
+    </mat-card>
+
+    <mat-card class="vkpi-card">
+      <mat-icon>hourglass_top</mat-icon>
+      <div>
+        <span>En Negociación</span>
+        <strong>{{ enSeguimiento().length }}</strong>
+        <small>USD {{ pipelineUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} · ARS {{ pipelineARS() | currency: 'ARS' : 'symbol' : '1.0-0' }}</small>
+      </div>
+    </mat-card>
+
+    <mat-card class="vkpi-card hot" [class.has-hot]="vistasSinCierre() > 0">
+      <mat-icon>visibility</mat-icon>
+      <div>
+        <span>Vistas Sin Cierre</span>
+        <strong>{{ vistasSinCierre() }}</strong>
+        <small>Abiertas por el cliente esperando seguimiento</small>
+      </div>
+    </mat-card>
+
+    <mat-card class="vkpi-card action">
+      <button mat-flat-button color="primary" routerLink="/dashboard/propuestas/nueva">
+        <mat-icon>add</mat-icon> Nuevo Presupuesto
+      </button>
+    </mat-card>
+  </div>
+
+  <!-- ── COLA PRIORITARIA DE SEGUIMIENTO COMERCIAL ── -->
+  @if (enSeguimiento().length > 0) {
+    <mat-card class="followup-card">
+      <div class="fu-head">
+        <div>
+          <h3>Seguimiento Prioritario de Cierre</h3>
+          <p>Propuestas abiertas o enviadas listas para contactar hoy.</p>
+        </div>
+      </div>
+
+      <div class="fu-list">
+        @for (p of enSeguimiento().slice(0, 4); track p.id || p.title) {
+          <div class="fu-row" [class.is-viewed]="p.status === 'visto'">
+            <div class="fu-info" (click)="abrirPropuesta(p)">
+              <span class="st-chip" [class.viewed]="p.status === 'visto'">
+                {{ (p.status || 'borrador') | uppercase }}
+              </span>
+              <strong>{{ p.title }}</strong>
+              <small>
+                {{ p.clientPreviewName }} · {{ p.totalAmount | currency: p.currency : 'symbol' : '1.0-0' }} {{ p.currency }}
+                @if (p.viewedAt) {
+                  · Visto {{ p.viewedAt | date: 'dd/MM HH:mm' }}
+                }
+              </small>
+            </div>
+            <div class="fu-actions">
+              <button mat-stroked-button type="button" (click)="copiarLinkPresupuesto(p)">
+                <mat-icon>link</mat-icon> Link
+              </button>
+              <button mat-stroked-button type="button" (click)="seguimientoWhatsApp(p)">
+                <mat-icon>chat</mat-icon> WhatsApp
+              </button>
+              <button mat-flat-button color="primary" type="button" (click)="abrirPropuesta(p)">
+                Abrir
+              </button>
+            </div>
+          </div>
+        }
+      </div>
+    </mat-card>
+  }
+
+  <!-- ── PESTAÑAS COMPLETAS DEL ÁREA VENTAS ── -->
+  <mat-tab-group animationDuration="180ms" class="ventas-tabs">
+    <mat-tab label="Presupuestos y Propuestas">
+      <app-propuestas></app-propuestas>
+    </mat-tab>
+    <mat-tab label="Relevamiento y Solicitudes a Arquitectura">
+      <app-estimaciones-flujo modo="ventas"></app-estimaciones-flujo>
+    </mat-tab>
+    <mat-tab label="Plantillas Rápidas y Blacklist">
+      <app-flujo-config modo="ventas"></app-flujo-config>
+    </mat-tab>
+    <mat-tab label="Clientes Comerciales">
+      <app-clientes></app-clientes>
+    </mat-tab>
+  </mat-tab-group>
+</div>

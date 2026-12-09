@@ -91,9 +91,12 @@ export class RegistrarPagoDialogComponent implements OnInit {
     };
 
     this.pagosService.registrar(nuevoPago).subscribe({
-      next: (resp) => {
+      next: (resp: any) => {
         this.guardando = false;
-        this.snackBar.open('✅ Cobranza registrada exitosamente.', 'Cerrar', { duration: 3500 });
+        const msg = resp?.proyectoEntregadoAuto
+          ? '✅ Saldo final acreditado. El proyecto pasó automáticamente a ENTREGADO y generó su enlace de garantía/reseña.'
+          : '✅ Cobranza registrada exitosamente.';
+        this.snackBar.open(msg, 'Cerrar', { duration: 4500 });
         this.dialogRef.close(resp.pago || true);
       },
       error: (err) => {

@@ -1,18 +1,11 @@
-import { Injectable, inject } from '@angular/core';
-import { Observable, from } from 'rxjs';
+import { Injectable, inject, NgZone } from '@angular/core';
+import { Observable, from, of } from 'rxjs';
+import { AuthService } from './auth.service';
 import {
-  collection,
-  doc,
-  getDocs,
-  getDoc,
-  addDoc,
-  updateDoc,
-  deleteDoc,
-  query,
-  orderBy,
-  onSnapshot
-} from 'firebase/firestore';
-import { FirebaseService } from './firebase.service';
+  crearStreamDesdeBackend,
+  esEntornoTauri,
+  invocarBackend,
+} from '../core/ipc/tauri-ipc.util';
 
 export type TipoServicioSoporte =
   | 'soporte_mensual'
@@ -31,13 +24,13 @@ export interface ServicioMantenimiento {
   nombre: string;
   monto: number;
   currency: 'USD' | 'ARS';
-  diaCobro: number; // Día del mes estipulado para el vencimiento (1 al 31)
+  diaCobro: number;
   estadoPago: EstadoPagoSoporte;
   ultimoPagoFecha?: string;
   proximoVencimiento?: string;
   horasIncluidas?: number;
   horasConsumidas?: number;
-  notasSLA?: string; // Acuerdos de nivel de servicio / alcance de soporte
+  notasSLA?: string;
   createdAt: string;
   updatedAt?: string;
 }
@@ -59,226 +52,133 @@ export interface Cliente {
 }
 
 /**
- * Servicio para gestión del CRM y directorio de Clientes conectado directamente con Firestore.
+ * Servicio CRM de Clientes conectado exclusivamente al backend nativo en Rust (`commands/clientes.rs`).
  */
 @Injectable({
   providedIn: 'root',
 })
 export class ClientesService {
-  private firebaseService = inject(FirebaseService);
-  private readonly COLLECTION_NAME = 'clients';
+  private authService = inject(AuthService);
+  private ngZone = inject(NgZone);
 
-  /**
-   * Escucha la lista completa de clientes en tiempo real.
-   */
+  /** Escucha la lista completa de clientes actualizada tras cada mutación del backend Rust. */
   listenClientes(): Observable<Cliente[]> {
-    return new Observable<Cliente[]>((observer) => {
-      const colRef = collection(this.firebaseService.db, this.COLLECTION_NAME);
-      const q = query(colRef, orderBy('createdAt', 'desc'));
-
-      const unsubscribe = onSnapshot(
-        q,
-        (snapshot) => {
-          const clientes = snapshot.docs.map((docSnap) => ({
-            id: docSnap.id,
-            ...(docSnap.data() as Omit<Cliente, 'id'>),
-          }));
-          observer.next(clientes);
-        },
-        (error) => {
-          console.warn('Fallback sin orden en listenClientes:', error);
-          const unsubsFallback = onSnapshot(
-            colRef,
-            (snapFallback) => {
-              const items = snapFallback.docs.map((d) => ({
-                id: d.id,
-                ...(d.data() as Omit<Cliente, 'id'>),
-              }));
-              observer.next(items);
-            },
-            (err) => observer.error(err)
-          );
-          return () => unsubsFallback();
-        }
-      );
-
-      return () => unsubscribe();
+    return crearStreamDesdeBackend<Cliente[]>({
+      sesionLista$: this.authService.sesionBackendLista$,
+      ngZone: this.ngZone,
+      eventoActualizacion: 'clientes://actualizados',
+      comandoLista: 'listar_clientes_backend',
+      fallbackSinTauri: [],
     });
   }
 
-  /**
-   * Obtiene la lista completa de clientes desde Firestore.
-   */
+  /** Obtiene la lista completa de clientes desde Rust. */
   getClientes(): Observable<Cliente[]> {
-    return from(this.fetchClientes());
+    if (!esEntornoTauri()) return of([]);
+    return from(
+      invocarBackend<Cliente[]>(this.authService.sesionBackendLista$, 'listar_clientes_backend')
+    );
   }
 
-  private async fetchClientes(): Promise<Cliente[]> {
-    const colRef = collection(this.firebaseService.db, this.COLLECTION_NAME);
-    let snapshot;
-    try {
-      const q = query(colRef, orderBy('createdAt', 'desc'));
-      snapshot = await getDocs(q);
-    } catch {
-      snapshot = await getDocs(colRef);
-    }
-
-    return snapshot.docs.map((docSnap) => ({
-      id: docSnap.id,
-      ...(docSnap.data() as Omit<Cliente, 'id'>),
-    }));
-  }
-
-  /**
-   * Obtiene los datos de un cliente por su ID.
-   */
+  /** Obtiene los datos de un cliente por su ID desde Rust. */
   getCliente(id: string): Observable<Cliente> {
-    return from(this.fetchClienteById(id));
-  }
-
-  private async fetchClienteById(id: string): Promise<Cliente> {
-    const docRef = doc(this.firebaseService.db, this.COLLECTION_NAME, id);
-    const docSnap = await getDoc(docRef);
-
-    if (!docSnap.exists()) {
-      throw new Error('Cliente no encontrado');
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
     }
-
-    return {
-      id: docSnap.id,
-      ...(docSnap.data() as Omit<Cliente, 'id'>),
-    };
+    return from(
+      invocarBackend<Cliente>(this.authService.sesionBackendLista$, 'obtener_cliente_backend', {
+        id,
+      })
+    );
   }
 
-  /**
-   * Registra un nuevo cliente en Firestore.
-   */
-  crearCliente(cliente: Cliente): Observable<any> {
-    return from(this.addCliente(cliente));
+  /** Registra un nuevo cliente validando reglas en Rust. */
+  crearCliente(cliente: Cliente): Observable<{ id?: string; message: string; cliente: Cliente }> {
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
+    }
+    return from(
+      invocarBackend<Cliente>(this.authService.sesionBackendLista$, 'crear_cliente_backend', {
+        input: cliente,
+      }).then((creado) => ({
+        id: creado.id,
+        message: 'Cliente creado exitosamente',
+        cliente: creado,
+      }))
+    );
   }
 
-  private async addCliente(cliente: Cliente): Promise<any> {
-    const colRef = collection(this.firebaseService.db, this.COLLECTION_NAME);
-    const payload = {
-      name: cliente.name,
-      taxId: cliente.taxId || null,
-      email: cliente.email,
-      phone: cliente.phone || null,
-      company: cliente.company || null,
-      address: cliente.address || null,
-      notes: cliente.notes || null,
-      reputationScore: cliente.reputationScore ?? 0,
-      reviewsCount: cliente.reviewsCount ?? 0,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    const docRef = await addDoc(colRef, payload);
-    return {
-      id: docRef.id,
-      message: 'Cliente creado exitosamente',
-      cliente: { id: docRef.id, ...payload },
-    };
+  /** Actualiza parcialmente los datos de un cliente desde Rust. */
+  actualizarCliente(id: string, cliente: Partial<Cliente>): Observable<{ message: string }> {
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
+    }
+    return from(
+      invocarBackend<void>(this.authService.sesionBackendLista$, 'actualizar_cliente_backend', {
+        id,
+        patch: cliente,
+      }).then(() => ({ message: 'Cliente actualizado exitosamente' }))
+    );
   }
 
-  /**
-   * Actualiza los datos de un cliente existente.
-   */
-  actualizarCliente(id: string, cliente: Partial<Cliente>): Observable<any> {
-    return from(this.updateClienteById(id, cliente));
+  /** Elimina un cliente por ID desde Rust. */
+  eliminarCliente(id: string): Observable<{ message: string }> {
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
+    }
+    return from(
+      invocarBackend<void>(this.authService.sesionBackendLista$, 'eliminar_cliente_backend', {
+        id,
+      }).then(() => ({ message: 'Cliente eliminado exitosamente' }))
+    );
   }
 
-  private async updateClienteById(id: string, cliente: Partial<Cliente>): Promise<any> {
-    const docRef = doc(this.firebaseService.db, this.COLLECTION_NAME, id);
-    const { id: _, ...datosActualizados } = cliente as any;
-    const payload = {
-      ...datosActualizados,
-      updatedAt: new Date().toISOString(),
-    };
-
-    await updateDoc(docRef, payload);
-    return { message: 'Cliente actualizado exitosamente' };
+  /** Agrega un abono de mantenimiento recurrente con ID CSPRNG desde Rust. */
+  agregarServicioSoporte(
+    clienteId: string,
+    servicio: Omit<ServicioMantenimiento, 'id' | 'createdAt'>
+  ): Observable<void> {
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
+    }
+    return from(
+      invocarBackend<void>(
+        this.authService.sesionBackendLista$,
+        'agregar_servicio_soporte_backend',
+        { clienteId, servicio }
+      )
+    );
   }
 
-  /**
-   * Elimina un cliente de Firestore por su ID.
-   */
-  eliminarCliente(id: string): Observable<any> {
-    return from(this.deleteClienteById(id));
+  /** Actualiza un servicio de mantenimiento recurrente desde Rust. */
+  actualizarServicioSoporte(
+    clienteId: string,
+    servicioId: string,
+    updates: Partial<ServicioMantenimiento>
+  ): Observable<void> {
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
+    }
+    return from(
+      invocarBackend<void>(
+        this.authService.sesionBackendLista$,
+        'mutar_servicio_soporte_backend',
+        { clienteId, servicioId, updates, eliminar: false }
+      )
+    );
   }
 
-  private async deleteClienteById(id: string): Promise<any> {
-    const docRef = doc(this.firebaseService.db, this.COLLECTION_NAME, id);
-    await deleteDoc(docRef);
-    return { message: 'Cliente eliminado exitosamente' };
-  }
-
-  // ── Gestión de Abonos de Mantenimiento y Servicios Recurrentes ──
-
-  agregarServicioSoporte(clienteId: string, servicio: Omit<ServicioMantenimiento, 'id' | 'createdAt'>): Observable<void> {
-    return from(this.executeAgregarSoporte(clienteId, servicio));
-  }
-
-  private async executeAgregarSoporte(clienteId: string, servicio: Omit<ServicioMantenimiento, 'id' | 'createdAt'>): Promise<void> {
-    const docRef = doc(this.firebaseService.db, this.COLLECTION_NAME, clienteId);
-    const snap = await getDoc(docRef);
-    if (!snap.exists()) throw new Error('Cliente no encontrado');
-
-    const cli = snap.data() as Cliente;
-    const listaActual = cli.serviciosSoporte || [];
-
-    const nuevo: ServicioMantenimiento = {
-      ...servicio,
-      id: `sop_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-
-    listaActual.push(nuevo);
-    await updateDoc(docRef, {
-      serviciosSoporte: listaActual,
-      updatedAt: new Date().toISOString(),
-    });
-  }
-
-  actualizarServicioSoporte(clienteId: string, servicioId: string, updates: Partial<ServicioMantenimiento>): Observable<void> {
-    return from(this.executeActualizarSoporte(clienteId, servicioId, updates));
-  }
-
-  private async executeActualizarSoporte(clienteId: string, servicioId: string, updates: Partial<ServicioMantenimiento>): Promise<void> {
-    const docRef = doc(this.firebaseService.db, this.COLLECTION_NAME, clienteId);
-    const snap = await getDoc(docRef);
-    if (!snap.exists()) throw new Error('Cliente no encontrado');
-
-    const cli = snap.data() as Cliente;
-    const lista = (cli.serviciosSoporte || []).map((s) => {
-      if (s.id === servicioId) {
-        return { ...s, ...updates, updatedAt: new Date().toISOString() };
-      }
-      return s;
-    });
-
-    await updateDoc(docRef, {
-      serviciosSoporte: lista,
-      updatedAt: new Date().toISOString(),
-    });
-  }
-
+  /** Elimina un servicio de mantenimiento recurrente desde Rust. */
   eliminarServicioSoporte(clienteId: string, servicioId: string): Observable<void> {
-    return from(this.executeEliminarSoporte(clienteId, servicioId));
-  }
-
-  private async executeEliminarSoporte(clienteId: string, servicioId: string): Promise<void> {
-    const docRef = doc(this.firebaseService.db, this.COLLECTION_NAME, clienteId);
-    const snap = await getDoc(docRef);
-    if (!snap.exists()) throw new Error('Cliente no encontrado');
-
-    const cli = snap.data() as Cliente;
-    const lista = (cli.serviciosSoporte || []).filter((s) => s.id !== servicioId);
-
-    await updateDoc(docRef, {
-      serviciosSoporte: lista,
-      updatedAt: new Date().toISOString(),
-    });
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
+    }
+    return from(
+      invocarBackend<void>(
+        this.authService.sesionBackendLista$,
+        'mutar_servicio_soporte_backend',
+        { clienteId, servicioId, updates: null, eliminar: true }
+      )
+    );
   }
 }

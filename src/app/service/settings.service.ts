@@ -1,8 +1,7 @@
-import { Injectable, inject, PLATFORM_ID } from '@angular/core';
-import { isPlatformBrowser } from '@angular/common';
+import { Injectable, inject } from '@angular/core';
 import { BehaviorSubject, Observable, from } from 'rxjs';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { FirebaseService } from './firebase.service';
+import { AuthService } from './auth.service';
+import { esEntornoTauri, invocarBackend } from '../core/ipc/tauri-ipc.util';
 
 export interface Settings {
   promoActive: boolean;
@@ -11,16 +10,13 @@ export interface Settings {
 }
 
 /**
- * Servicio de configuración comercial y promociones conectado directamente con Firestore ('settings/global').
+ * Fachada de configuración comercial (`settings/global`) delegada al backend Rust (`commands/tiendas.rs`).
  */
 @Injectable({
   providedIn: 'root',
 })
 export class SettingsService {
-  private firebaseService = inject(FirebaseService);
-  private platformId = inject(PLATFORM_ID);
-  private readonly COLLECTION_NAME = 'settings';
-  private readonly DOC_ID = 'global';
+  private authService = inject(AuthService);
 
   private settingsSubject = new BehaviorSubject<Settings>({
     promoActive: false,
@@ -34,33 +30,36 @@ export class SettingsService {
   }
 
   fetchSettings(): void {
-    if (isPlatformBrowser(this.platformId)) {
-      const docRef = doc(this.firebaseService.db, this.COLLECTION_NAME, this.DOC_ID);
-      getDoc(docRef)
-        .then((docSnap) => {
-          if (docSnap.exists()) {
-            this.settingsSubject.next(docSnap.data() as Settings);
-          }
-        })
-        .catch((err) => console.error('Error fetching settings from Firestore:', err));
+    if (!esEntornoTauri()) return;
+    invocarBackend<Settings | null>(
+      this.authService.sesionBackendLista$,
+      'obtener_settings_global_backend'
+    )
+      .then((res) => {
+        if (res) this.settingsSubject.next(res);
+      })
+      .catch((err) => console.warn('Error cargando settings desde Rust:', err));
+  }
+
+  updateSettings(settings: Settings): Observable<{ message: string; data: Settings }> {
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
     }
-  }
-
-  updateSettings(settings: Settings): Observable<any> {
-    return from(this.saveSettings(settings));
-  }
-
-  private async saveSettings(settings: Settings): Promise<any> {
-    const docRef = doc(this.firebaseService.db, this.COLLECTION_NAME, this.DOC_ID);
-    await setDoc(docRef, settings, { merge: true });
-    this.settingsSubject.next(settings);
-    return { message: 'Settings actualizados en Firestore', data: settings };
+    return from(
+      invocarBackend<{ message: string; data: Settings }>(
+        this.authService.sesionBackendLista$,
+        'actualizar_settings_global_backend',
+        { settings }
+      ).then((res) => {
+        this.settingsSubject.next(res.data || settings);
+        return res;
+      })
+    );
   }
 
   getDiscountedPrice(originalPrice: number): number {
     const current = this.settingsSubject.value;
     if (!current.promoActive || !current.discountPercentage) return originalPrice;
-
     const discount = originalPrice * (current.discountPercentage / 100);
     return Math.floor(originalPrice - discount);
   }

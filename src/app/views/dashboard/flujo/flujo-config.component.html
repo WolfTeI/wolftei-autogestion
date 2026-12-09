@@ -1,0 +1,266 @@
+<div class="cfg-shell">
+  @if (modo === 'ventas') {
+    <div class="cfg-grid">
+      <!-- ── VENTA RÁPIDA DESDE PLANTILLA PREARMADA ── -->
+      <mat-card class="cfg-card">
+        <div class="card-head">
+          <mat-icon>bolt</mat-icon>
+          <div>
+            <h2>Venta Rápida desde Plantillas Prearmadas</h2>
+            <p>Elegí una solución estándar pre-cotizada por Arquitectura y emití la propuesta web en segundos.</p>
+          </div>
+        </div>
+
+        <div class="tpl-pills">
+          @for (tpl of plantillas(); track tpl.codigo) {
+            <button
+              type="button"
+              class="tpl-pill"
+              [class.selected]="plantillaVentaSel()?.codigo === tpl.codigo"
+              (click)="seleccionarPlantillaVenta(tpl)"
+            >
+              <strong>{{ tpl.titulo }}</strong>
+              <small>{{ tpl.plataforma }} · {{ tpl.horasTotales }} hs · {{ tpl.precioBaseSugerido | currency: tpl.currency : 'symbol' : '1.0-0' }}</small>
+            </button>
+          }
+        </div>
+
+        @if (plantillaVentaSel(); as tpl) {
+          <form [formGroup]="formVentaRapida" (ngSubmit)="emitirPropuestaRapida()" class="cfg-form">
+            <div class="row-2">
+              <mat-form-field appearance="outline">
+                <mat-label>Cliente Existente</mat-label>
+                <mat-select formControlName="clientId" (selectionChange)="onClienteRapido($event.value)">
+                  <mat-option value="">Prospecto Nuevo</mat-option>
+                  @for (c of clientes(); track c.id) {
+                    <mat-option [value]="c.id">{{ c.name }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+
+              <mat-form-field appearance="outline">
+                <mat-label>Nombre Cliente / Empresa*</mat-label>
+                <input matInput formControlName="clientName" />
+              </mat-form-field>
+            </div>
+
+            <div class="row-2">
+              <mat-form-field appearance="outline">
+                <mat-label>Título Comercial para el Cliente</mat-label>
+                <input matInput formControlName="tituloProyecto" />
+              </mat-form-field>
+
+              <mat-form-field appearance="outline">
+                <mat-label>Descuento Comercial (0% a 50%)</mat-label>
+                <input matInput type="number" min="0" max="50" formControlName="descuentoPercent" />
+              </mat-form-field>
+            </div>
+
+            <div class="terceros-box">
+              <strong>Costos de Terceros / Exclusiones a aclarar en el presupuesto</strong>
+              <div class="terceros-grid">
+                @for (item of reglasCostosYExclusiones(); track item.codigo) {
+                  <label class="tercero-chk">
+                    <mat-checkbox
+                      [checked]="tercerosRapidos().has(item.titulo + ' (' + item.costoAdicionalTipo + ')')"
+                      (change)="toggleTerceroRapido(item.titulo + ' (' + item.costoAdicionalTipo + ')')"
+                    >
+                      <span><strong>{{ item.titulo }}</strong> — {{ item.costoAdicionalTipo }}</span>
+                    </mat-checkbox>
+                  </label>
+                }
+              </div>
+            </div>
+
+            <div class="precio-bar">
+              <div>
+                <span>Precio Final Propuesta ({{ tpl.horasTotales }} hs base)</span>
+                <strong>{{ precioVentaRapida | currency: tpl.currency : 'symbol' : '1.0-0' }} {{ tpl.currency }}</strong>
+              </div>
+              <button mat-flat-button color="primary" type="submit" [disabled]="guardando()">
+                <mat-icon>rocket_launch</mat-icon> Emitir Propuesta Web (1 Clic)
+              </button>
+            </div>
+          </form>
+        }
+      </mat-card>
+
+      <!-- ── GUÍA VIVA DE BLACKLIST PARA CHARLA COMERCIAL ── -->
+      <mat-card class="cfg-card blacklist-card">
+        <div class="card-head">
+          <mat-icon>gpp_bad</mat-icon>
+          <div>
+            <h2>Blacklist & Límites de Alcance</h2>
+            <p>Lo que NO se puede prometer y los costos externos que siempre paga el cliente.</p>
+          </div>
+        </div>
+
+        <div class="rules-list">
+          @for (item of reglasBloqueadas(); track item.codigo) {
+            <div class="rule-item blocked">
+              <span class="badge-red">NO REALIZABLE</span>
+              <strong>{{ item.titulo }}</strong>
+              <p>{{ item.reglaAlcance }}</p>
+            </div>
+          }
+          @for (item of reglasCostosYExclusiones(); track item.codigo) {
+            <div class="rule-item extra">
+              <span class="badge-warn">{{ item.tipoRegla === 'exclusion' ? 'ALCANCE EXTRA' : 'COSTO EXTERNO' }}</span>
+              <strong>{{ item.titulo }}</strong>
+              <p>{{ item.reglaAlcance }} · <em>{{ item.costoAdicionalTipo }}</em></p>
+            </div>
+          }
+        </div>
+      </mat-card>
+    </div>
+  } @else {
+    <!-- ── MODO ARQUITECTURA: EDITOR DE BLACKLIST + PLANTILLAS RÁPIDAS ── -->
+    <div class="cfg-grid">
+      <mat-card class="cfg-card">
+        <div class="card-head">
+          <mat-icon>rule_folder</mat-icon>
+          <div>
+            <h2>Editor de Blacklist y Costos de Terceros</h2>
+            <p>Definí qué NO desarrollamos y qué servicios externos quedan fuera del presupuesto base.</p>
+          </div>
+        </div>
+
+        <form [formGroup]="formBlacklist" (ngSubmit)="guardarBlacklist()" class="cfg-form">
+          <div class="row-2">
+            <mat-form-field appearance="outline">
+              <mat-label>Tipo de Regla</mat-label>
+              <mat-select formControlName="tipoRegla">
+                <mat-option value="bloqueado">Bloqueado (NO hacemos)</mat-option>
+                <mat-option value="costo_tercero">Costo de Tercero (Hosting/Dominio/APIs)</mat-option>
+                <mat-option value="exclusion">Exclusión de Alcance</mat-option>
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Categoría</mat-label>
+              <input matInput formControlName="categoria" />
+            </mat-form-field>
+          </div>
+
+          <mat-form-field appearance="outline" class="full-w">
+            <mat-label>Título visible para Ventas*</mat-label>
+            <input matInput formControlName="titulo" />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-w">
+            <mat-label>Regla y Criterio Técnico*</mat-label>
+            <textarea matInput rows="2" formControlName="reglaAlcance"></textarea>
+          </mat-form-field>
+
+          <div class="row-2">
+            <mat-form-field appearance="outline">
+              <mat-label>Impacto en Costo</mat-label>
+              <input matInput formControlName="costoAdicionalTipo" />
+            </mat-form-field>
+
+            <div class="toggle-wrap">
+              <mat-slide-toggle formControlName="activo">Regla Activa</mat-slide-toggle>
+              <button mat-flat-button color="primary" type="submit" [disabled]="guardando()">
+                <mat-icon>save</mat-icon> Guardar Regla
+              </button>
+            </div>
+          </div>
+        </form>
+
+        <div class="rules-list compact">
+          @for (item of blacklist(); track item.codigo) {
+            <div class="rule-item" [class.blocked]="item.tipoRegla === 'bloqueado'">
+              <div class="rule-top">
+                <strong>{{ item.titulo }}</strong>
+                <div class="rule-actions">
+                  <button mat-button type="button" (click)="editarBlacklist(item)">Editar</button>
+                  @if (!item.esDefault && item.id) {
+                    <button mat-icon-button color="warn" type="button" (click)="eliminarBlacklist(item)">
+                      <mat-icon>delete</mat-icon>
+                    </button>
+                  }
+                </div>
+              </div>
+              <small>{{ item.reglaAlcance }}</small>
+            </div>
+          }
+        </div>
+      </mat-card>
+
+      <mat-card class="cfg-card">
+        <div class="card-head">
+          <mat-icon>view_quilt</mat-icon>
+          <div>
+            <h2>Crear Plantilla Rápida para Ventas</h2>
+            <p>Paquetes estándar con horas y precio ya calculados para cerrar ventas más rápido.</p>
+          </div>
+        </div>
+
+        <form [formGroup]="formPlantilla" (ngSubmit)="guardarPlantilla()" class="cfg-form">
+          <div class="row-2">
+            <mat-form-field appearance="outline">
+              <mat-label>Nombre de la Plantilla*</mat-label>
+              <input matInput formControlName="titulo" placeholder="Ej. App Turnos Médicos + Web" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Plataforma</mat-label>
+              <mat-select formControlName="plataforma">
+                <mat-option value="Web">Web App</mat-option>
+                <mat-option value="Mobile">Mobile</mat-option>
+                <mat-option value="Desktop">Desktop Tauri</mat-option>
+                <mat-option value="Fullstack">Fullstack</mat-option>
+              </mat-select>
+            </mat-form-field>
+          </div>
+
+          <mat-form-field appearance="outline" class="full-w">
+            <mat-label>Descripción Comercial y Alcance*</mat-label>
+            <textarea matInput rows="2" formControlName="requerimientos"></textarea>
+          </mat-form-field>
+
+          <div class="row-3">
+            <mat-form-field appearance="outline">
+              <mat-label>Tarifa/Hora</mat-label>
+              <input matInput type="number" formControlName="tarifaHoraBase" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Margen Riesgo %</mat-label>
+              <input matInput type="number" formControlName="margenRiesgoPercent" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Moneda</mat-label>
+              <mat-select formControlName="currency">
+                <mat-option value="USD">USD</mat-option>
+                <mat-option value="ARS">ARS</mat-option>
+              </mat-select>
+            </mat-form-field>
+          </div>
+
+          <div formArrayName="modulos" class="mods-box">
+            <div class="mods-head">
+              <strong>Módulos Incluidos</strong>
+              <button mat-button type="button" (click)="agregarModuloTpl()">
+                <mat-icon>add</mat-icon> Módulo
+              </button>
+            </div>
+            @for (m of modulosTplArray.controls; track $index) {
+              <div [formGroupName]="$index" class="mod-row">
+                <input class="m-in" formControlName="name" placeholder="Nombre del módulo" />
+                <input class="m-in" formControlName="description" placeholder="Alcance" />
+                <input class="m-hr" type="number" formControlName="horasEstimadas" placeholder="Hs" />
+                <button mat-icon-button type="button" (click)="quitarModuloTpl($index)">
+                  <mat-icon>close</mat-icon>
+                </button>
+              </div>
+            }
+          </div>
+
+          <button mat-flat-button color="primary" type="submit" [disabled]="guardando()">
+            <mat-icon>add_business</mat-icon> Publicar Plantilla Rápida
+          </button>
+        </form>
+      </mat-card>
+    </div>
+  }
+</div>

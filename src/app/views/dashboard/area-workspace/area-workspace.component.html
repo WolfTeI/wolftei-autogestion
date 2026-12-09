@@ -1,0 +1,168 @@
+<div class="area-workspace-shell" [class.cyber-mode]="themeService.esCyberpunk()">
+  <header class="area-hero">
+    <div class="hero-left">
+      <div class="hero-icon-box">
+        <mat-icon>{{ areaActualInfo()?.icono || themeService.temaActivo().icono }}</mat-icon>
+      </div>
+      <div class="hero-titles">
+        <div class="hero-kicker dept-hud-badge">
+          {{ themeService.temaActivo().nombreCorto | uppercase }} // {{ themeService.temaActivo().etiquetaEstetica }}
+        </div>
+        <h1>{{ areaActualInfo()?.nombre || 'Estación de Trabajo' }}</h1>
+        <p>{{ areaActualInfo()?.resumen }}</p>
+      </div>
+    </div>
+
+    @if (areasHermanas().length > 1) {
+      <nav class="areas-switcher" aria-label="Áreas del departamento">
+        @for (area of areasHermanas(); track area.id) {
+          <a
+            class="area-chip-link"
+            [class.active]="area.id === areaId()"
+            [routerLink]="area.ruta"
+          >
+            <mat-icon>{{ area.icono }}</mat-icon>
+            <span>{{ area.nombre }}</span>
+          </a>
+        }
+      </nav>
+    }
+  </header>
+
+  <section class="area-body">
+    @switch (areaId()) {
+      <!-- ── COMERCIAL ── -->
+      @case ('COM_MKT') {
+        <app-marketing-workspace></app-marketing-workspace>
+      }
+
+      @case ('COM_VTA') {
+        <app-ventas-workspace></app-ventas-workspace>
+      }
+
+      <!-- ── DESARROLLO Y SOPORTE (CYBERPUNK) ── -->
+      @case ('DES_ARQ') {
+        <mat-tab-group animationDuration="180ms" class="workspace-tabs">
+          <mat-tab label="Solicitudes de Ventas & Cotización">
+            <app-estimaciones-flujo modo="arquitectura"></app-estimaciones-flujo>
+          </mat-tab>
+          <mat-tab label="Blacklist y Plantillas Rápidas">
+            <app-flujo-config modo="arquitectura"></app-flujo-config>
+          </mat-tab>
+          <mat-tab label="Tablero Agile · Arquitectura">
+            <ng-container *ngTemplateOutlet="tableroPorProyecto"></ng-container>
+          </mat-tab>
+          <mat-tab label="Informes Técnicos">
+            <app-informes></app-informes>
+          </mat-tab>
+          <mat-tab label="Cartera de Proyectos">
+            <app-proyectos></app-proyectos>
+          </mat-tab>
+        </mat-tab-group>
+      }
+
+      @case ('DES_DEV') {
+        <mat-tab-group animationDuration="180ms" class="workspace-tabs">
+          <mat-tab label="Sprints & QA · Tablero">
+            <ng-container *ngTemplateOutlet="tableroPorProyecto"></ng-container>
+          </mat-tab>
+          <mat-tab label="Proyectos Activos">
+            <app-proyectos></app-proyectos>
+          </mat-tab>
+        </mat-tab-group>
+      }
+
+      @case ('DES_IMP') {
+        <mat-tab-group animationDuration="180ms" class="workspace-tabs">
+          <mat-tab label="Aduana de Soporte y Manuales">
+            <app-aduana-soporte></app-aduana-soporte>
+          </mat-tab>
+          <mat-tab label="Tablero · Implementación y Soporte">
+            <ng-container *ngTemplateOutlet="tableroPorProyecto"></ng-container>
+          </mat-tab>
+          <mat-tab label="Clientes y Soporte">
+            <app-clientes></app-clientes>
+          </mat-tab>
+          <mat-tab label="Proyectos Activos">
+            <app-proyectos></app-proyectos>
+          </mat-tab>
+        </mat-tab-group>
+      }
+
+      <!-- ── ADMINISTRACIÓN Y FINANZAS ── -->
+      @case ('ADM_FAC') {
+        <app-finanzas [tabInicial]="0"></app-finanzas>
+      }
+
+      @case ('ADM_PAG') {
+        <app-finanzas [tabInicial]="1"></app-finanzas>
+      }
+
+      @case ('ADM_CON') {
+        <app-finanzas [tabInicial]="2"></app-finanzas>
+      }
+
+      <!-- ── DIRECCIÓN Y LEGALES ── -->
+      @case ('DIR_GRAL') {
+        <app-direccion-workspace></app-direccion-workspace>
+      }
+
+      @case ('LEG_COMP') {
+        <app-legales-workspace></app-legales-workspace>
+      }
+
+      <!-- ── RECURSOS HUMANOS ── -->
+      @case ('RH_SEL') {
+        <app-organizacion></app-organizacion>
+      }
+
+      @case ('RH_LIQ') {
+        <app-rrhh-liquidacion></app-rrhh-liquidacion>
+      }
+
+      @case ('RH_CAP') {
+        <app-rrhh-capacitacion></app-rrhh-capacitacion>
+      }
+    }
+  </section>
+</div>
+
+<ng-template #tableroPorProyecto>
+  <div class="cyber-project-selector-bar">
+    <div class="selector-info">
+      <mat-icon>terminal</mat-icon>
+      <div>
+        <strong class="cyber-tag">PROJECT // CONTEXT_SELECTOR</strong>
+        <small>Seleccioná el sistema para operar el backlog, sprint y columnas de tu área.</small>
+      </div>
+    </div>
+
+    <mat-form-field appearance="outline" class="project-select-field">
+      <mat-label>Proyecto activo</mat-label>
+      <mat-select
+        [value]="proyectoSeleccionadoId()"
+        (selectionChange)="proyectoSeleccionadoId.set($event.value)"
+      >
+        @for (p of proyectos(); track p.id) {
+          <mat-option [value]="p.id">
+            {{ p.title }} · ({{ p.clientName }})
+          </mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+  </div>
+
+  @if (proyectoSeleccionado(); as proj) {
+    <app-tablero-desarrollo
+      [proyectoId]="proj.id!"
+      [proyectoTitulo]="proj.title"
+      [areaInicial]="areaDesarrolloMapeada() || 'programacion_qa'"
+    ></app-tablero-desarrollo>
+  } @else {
+    <mat-card class="empty-project-card">
+      <mat-icon>code_off</mat-icon>
+      <h3>No hay proyectos activos cargados todavía</h3>
+      <p>Podés iniciar un proyecto desde la pestaña Proyectos Activos o aprobar una propuesta comercial.</p>
+    </mat-card>
+  }
+</ng-template>

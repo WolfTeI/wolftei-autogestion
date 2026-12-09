@@ -1,0 +1,299 @@
+<div class="jira-wrapper">
+  <div class="jira-topbar">
+    <div class="subvista-tabs">
+      <button
+        type="button"
+        class="tab-pill"
+        [class.active]="subVista() === 'tablero'"
+        (click)="subVista.set('tablero')"
+      >
+        <mat-icon>view_kanban</mat-icon>
+        Tableros por Área
+      </button>
+      <button
+        type="button"
+        class="tab-pill"
+        [class.active]="subVista() === 'backlog'"
+        (click)="subVista.set('backlog')"
+      >
+        <mat-icon>list_alt</mat-icon>
+        Backlog & Sprints ({{ tareasBacklog().length }})
+      </button>
+    </div>
+
+    @if (sprintActivo(); as sp) {
+      <div class="active-sprint-chip">
+        <mat-icon>bolt</mat-icon>
+        <span><strong>{{ sp.nombre }}</strong> · hasta {{ sp.fechaFin | date: 'dd/MM' }}</span>
+      </div>
+    }
+  </div>
+
+  @if (cargando()) {
+    <div class="jira-loading">
+      <mat-spinner diameter="36"></mat-spinner>
+      <span>Cargando tableros y Backlog desde Rust...</span>
+    </div>
+  } @else {
+    @if (subVista() === 'tablero') {
+      <!-- ── SELECTOR DE MESA / ÁREA DE DESARROLLO ── -->
+      <div class="area-selector-row">
+        <div class="area-pills">
+          @for (cat of tablero().catalogoAreas; track cat.area) {
+            <button
+              type="button"
+              class="area-btn"
+              [class.active]="areaActiva() === cat.area"
+              (click)="areaActiva.set(cat.area)"
+            >
+              {{ cat.nombre }}
+            </button>
+          }
+        </div>
+
+        @if (sprintActivo()) {
+          <mat-checkbox [checked]="soloSprintActivo()" (change)="soloSprintActivo.set($event.checked)">
+            Solo Sprint Activo
+          </mat-checkbox>
+        }
+      </div>
+
+      <!-- ── COLUMNAS KANBAN DEL ÁREA ACTIVA ── -->
+      @if (definicionAreaActual(); as def) {
+        <div class="kanban-scroll">
+          @for (col of def.columnas; track col.id; let first = $first; let last = $last) {
+            <div class="k-column">
+              <div class="k-col-head">
+                <span>{{ col.label }}</span>
+                <span class="k-count">{{ tareasEnColumna(col.id).length }}</span>
+              </div>
+
+              <div class="k-col-body">
+                @for (t of tareasEnColumna(col.id); track t.id) {
+                  <div class="t-card" [class]="'prio-' + t.prioridad">
+                    <div class="t-top">
+                      <span class="t-tipo" [class]="'tipo-' + t.tipo">{{ t.tipo }}</span>
+                      <span class="t-prio">{{ t.prioridad }}</span>
+                    </div>
+
+                    <strong class="t-title">{{ t.titulo }}</strong>
+                    @if (t.descripcion) {
+                      <p class="t-desc">{{ t.descripcion }}</p>
+                    }
+
+                    @if (t.reporteFalla) {
+                      <div class="t-falla">
+                        <mat-icon>bug_report</mat-icon>
+                        <span>QA: {{ t.reporteFalla }}</span>
+                      </div>
+                    }
+
+                    <div class="t-meta">
+                      @if (t.estimacionHoras) {
+                        <span>{{ t.estimacionHoras }}h</span>
+                      }
+                      <span>{{ t.sprintId ? 'En Sprint' : 'Backlog' }}</span>
+                    </div>
+
+                    <div class="t-actions">
+                      <button
+                        mat-icon-button
+                        [disabled]="first"
+                        (click)="moverColumnaPaso(t, -1)"
+                        matTooltip="Retroceder columna"
+                      >
+                        <mat-icon>chevron_left</mat-icon>
+                      </button>
+
+                      @if (!t.sprintId && sprintActivo()) {
+                        <button
+                          mat-icon-button
+                          (click)="asignarASprintActivo(t)"
+                          matTooltip="Enviar al Sprint Activo"
+                        >
+                          <mat-icon>bolt</mat-icon>
+                        </button>
+                      } @else if (t.sprintId) {
+                        <button
+                          mat-icon-button
+                          (click)="devolverABacklog(t)"
+                          matTooltip="Devolver al Backlog"
+                        >
+                          <mat-icon>low_priority</mat-icon>
+                        </button>
+                      }
+
+                      <button
+                        mat-icon-button
+                        color="warn"
+                        (click)="eliminarTarea(t)"
+                        matTooltip="Eliminar tarea"
+                      >
+                        <mat-icon>delete_outline</mat-icon>
+                      </button>
+
+                      <span class="spacer"></span>
+                      <button
+                        mat-icon-button
+                        [disabled]="last"
+                        (click)="moverColumnaPaso(t, 1)"
+                        matTooltip="Avanzar columna"
+                      >
+                        <mat-icon>chevron_right</mat-icon>
+                      </button>
+                    </div>
+                  </div>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      }
+    }
+
+    <!-- ── BACKLOG DE PENDIENTES & GESTIÓN DE SPRINTS ── -->
+    @if (subVista() === 'backlog') {
+      <div class="backlog-layout">
+        <!-- Alta rápida de ítem en Backlog / Sprint -->
+        <mat-card class="j-card">
+          <h4>Nueva Tarea / Ticket / Requerimiento</h4>
+          <form [formGroup]="formTarea" (ngSubmit)="crearTarea()" class="task-form">
+            <mat-form-field appearance="outline" class="grow-2">
+              <mat-label>Qué falta implementar o resolver</mat-label>
+              <input matInput formControlName="titulo" placeholder="Ej: Endpoint Auth JWT / Corregir validación..." />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Área de Desarrollo</mat-label>
+              <mat-select formControlName="area">
+                @for (cat of tablero().catalogoAreas; track cat.area) {
+                  <mat-option [value]="cat.area">{{ cat.nombre }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Tipo</mat-label>
+              <mat-select formControlName="tipo">
+                @for (tp of tiposTarea; track tp.id) {
+                  <mat-option [value]="tp.id">{{ tp.label }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Prioridad</mat-label>
+              <mat-select formControlName="prioridad">
+                @for (pr of prioridades; track pr.id) {
+                  <mat-option [value]="pr.id">{{ pr.label }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+
+            <mat-form-field appearance="outline" class="sm-num">
+              <mat-label>Horas est.</mat-label>
+              <input matInput type="number" formControlName="estimacionHoras" min="0" />
+            </mat-form-field>
+
+            @if (sprintActivo()) {
+              <mat-checkbox formControlName="asignarASprintActivo">
+                Meter en {{ sprintActivo()?.nombre }}
+              </mat-checkbox>
+            }
+
+            <button mat-flat-button color="primary" type="submit" [disabled]="formTarea.invalid">
+              <mat-icon>add</mat-icon> Agregar
+            </button>
+          </form>
+        </mat-card>
+
+        <div class="backlog-split">
+          <!-- Lista de Backlog -->
+          <mat-card class="j-card">
+            <h4>Backlog de Pendientes ({{ tareasBacklog().length }})</h4>
+            @if (tareasBacklog().length === 0) {
+              <p class="empty-txt">No hay ítems sin asignar en el Backlog.</p>
+            } @else {
+              <div class="b-list">
+                @for (t of tareasBacklog(); track t.id) {
+                  <div class="b-row">
+                    <div class="b-info">
+                      <strong>{{ t.titulo }}</strong>
+                      <span>
+                        {{ nombreArea(t.area) }} · {{ t.tipo }} · Prioridad {{ t.prioridad }}
+                        @if (t.estimacionHoras) { · {{ t.estimacionHoras }}h }
+                      </span>
+                    </div>
+                    <div class="b-actions">
+                      @if (sprintActivo()) {
+                        <button mat-stroked-button color="primary" (click)="asignarASprintActivo(t)">
+                          <mat-icon>bolt</mat-icon> Al Sprint
+                        </button>
+                      }
+                      <button mat-icon-button color="warn" (click)="eliminarTarea(t)">
+                        <mat-icon>delete_outline</mat-icon>
+                      </button>
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+          </mat-card>
+
+          <!-- Sprints del Proyecto -->
+          <mat-card class="j-card">
+            <h4>Sprints del Proyecto ({{ tablero().sprints.length }})</h4>
+
+            <form [formGroup]="formSprint" (ngSubmit)="crearSprint()" class="sprint-form">
+              <mat-form-field appearance="outline">
+                <mat-label>Nombre del Sprint</mat-label>
+                <input matInput formControlName="nombre" placeholder="Ej: Sprint 1" />
+              </mat-form-field>
+              <div class="row-2">
+                <mat-form-field appearance="outline">
+                  <mat-label>Inicio</mat-label>
+                  <input matInput type="date" formControlName="fechaInicio" />
+                </mat-form-field>
+                <mat-form-field appearance="outline">
+                  <mat-label>Fin</mat-label>
+                  <input matInput type="date" formControlName="fechaFin" />
+                </mat-form-field>
+              </div>
+              <div class="row-checks">
+                @if (!sprintActivo()) {
+                  <mat-checkbox formControlName="activarAhora">Activar ahora</mat-checkbox>
+                }
+                <mat-checkbox formControlName="agendarCierreEnCalendario">
+                  Agendar cierre en Calendario
+                </mat-checkbox>
+              </div>
+              <button mat-stroked-button color="primary" type="submit" [disabled]="formSprint.invalid">
+                <mat-icon>add_task</mat-icon> Crear Sprint
+              </button>
+            </form>
+
+            <div class="sprints-list">
+              @for (sp of tablero().sprints; track sp.id) {
+                <div class="sp-row" [class]="'sp-' + sp.estado">
+                  <div>
+                    <strong>{{ sp.nombre }}</strong>
+                    <span>{{ sp.fechaInicio | date: 'dd/MM' }} → {{ sp.fechaFin | date: 'dd/MM' }} · {{ sp.estado }}</span>
+                  </div>
+                  @if (sp.estado === 'planificado' && !sprintActivo()) {
+                    <button mat-stroked-button color="primary" (click)="cambiarEstadoSprint(sp, 'activo')">
+                      Activar
+                    </button>
+                  } @else if (sp.estado === 'activo') {
+                    <button mat-stroked-button color="warn" (click)="cambiarEstadoSprint(sp, 'cerrado')">
+                      Cerrar Sprint
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          </mat-card>
+        </div>
+      </div>
+    }
+  }
+</div>

@@ -1,0 +1,141 @@
+<div class="rrhh-liq-grid">
+  <div class="liq-kpis">
+    <mat-card class="kpi-box">
+      <mat-icon>groups</mat-icon>
+      <div>
+        <span class="lbl">Nómina Activa</span>
+        <strong>{{ usuariosActivos().length }} personas</strong>
+      </div>
+    </mat-card>
+    <mat-card class="kpi-box">
+      <mat-icon>payments</mat-icon>
+      <div>
+        <span class="lbl">Liquidado ARS</span>
+        <strong>{{ totalLiquidadoARS() | currency: 'ARS' : 'symbol' : '1.0-0' }}</strong>
+      </div>
+    </mat-card>
+    <mat-card class="kpi-box">
+      <mat-icon>monetization_on</mat-icon>
+      <div>
+        <span class="lbl">Liquidado USD</span>
+        <strong>{{ totalLiquidadoUSD() | currency: 'USD' : 'symbol' : '1.0-0' }}</strong>
+      </div>
+    </mat-card>
+  </div>
+
+  <div class="liq-panels">
+    <mat-card class="panel-card">
+      <div class="panel-head">
+        <mat-icon>receipt_long</mat-icon>
+        <div>
+          <h2>Registrar Liquidación y Asistencia</h2>
+          <p>Emisión de honorarios/haberes vinculada al registro de egresos.</p>
+        </div>
+      </div>
+
+      <form [formGroup]="formLiquidacion" (ngSubmit)="registrarLiquidacion()" class="liq-form">
+        <mat-form-field appearance="outline">
+          <mat-label>Colaborador</mat-label>
+          <mat-select formControlName="colaborador">
+            @for (u of usuariosActivos(); track u.username) {
+              <mat-option [value]="u.nombreCompleto || u.username">
+                {{ u.nombreCompleto || u.username }} ({{ u.role }})
+              </mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <div class="row-2">
+          <mat-form-field appearance="outline">
+            <mat-label>Período (AAAA-MM)</mat-label>
+            <input matInput formControlName="periodo" />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Monto</mat-label>
+            <input matInput type="number" formControlName="monto" />
+          </mat-form-field>
+        </div>
+
+        <div class="row-2">
+          <mat-form-field appearance="outline">
+            <mat-label>Moneda</mat-label>
+            <mat-select formControlName="currency">
+              <mat-option value="ARS">ARS (Pesos)</mat-option>
+              <mat-option value="USD">USD (Dólares)</mat-option>
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Medio de Pago</mat-label>
+            <mat-select formControlName="metodoPago">
+              <mat-option value="transferencia">Transferencia</mat-option>
+              <mat-option value="efectivo">Efectivo</mat-option>
+              <mat-option value="usdt">USDT</mat-option>
+              <mat-option value="mercadopago">Mercado Pago</mat-option>
+            </mat-select>
+          </mat-form-field>
+        </div>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Asistencia / Novedades del período</mat-label>
+          <textarea matInput rows="2" formControlName="asistenciaNotas"></textarea>
+        </mat-form-field>
+
+        <button mat-flat-button color="primary" type="submit" [disabled]="guardando()">
+          <mat-icon>check_circle</mat-icon>
+          {{ guardando() ? 'Registrando...' : 'Registrar Liquidación' }}
+        </button>
+      </form>
+    </mat-card>
+
+    <mat-card class="panel-card">
+      <div class="panel-head">
+        <mat-icon>badge</mat-icon>
+        <div>
+          <h2>Plantilla y Estado de Asistencia</h2>
+          <p>Personal habilitado por departamento y último movimiento registrado.</p>
+        </div>
+      </div>
+
+      <div class="staff-list">
+        @for (u of usuariosActivos(); track u.username) {
+          <div class="staff-row">
+            <div>
+              <strong>{{ u.nombreCompleto || u.username }}</strong>
+              <small>{{ nombreDepartamento(u.departamentoId) }} · {{ nombreArea(u.areaId) }}</small>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <button
+                mat-stroked-button
+                type="button"
+                (click)="descargarContratoColaborador(u)"
+                title="Descargar Contrato vigente administrado por Legales"
+              >
+                <mat-icon>description</mat-icon> Contrato
+              </button>
+              <span class="role-badge">{{ u.role | uppercase }}</span>
+            </div>
+          </div>
+        }
+      </div>
+
+      <h3 class="sub-hist">Últimas Liquidaciones</h3>
+      @if (liquidaciones().length === 0) {
+        <p class="empty-hint">Todavía no hay liquidaciones registradas en este período.</p>
+      } @else {
+        <div class="hist-list">
+          @for (liq of liquidaciones().slice(0, 6); track liq.id || liq.concepto) {
+            <div class="hist-row">
+              <div>
+                <strong>{{ liq.concepto }}</strong>
+                <small>{{ liq.fecha }} · {{ liq.notas || 'Sin observaciones' }}</small>
+              </div>
+              <span class="amt">{{ liq.monto | currency: liq.currency : 'symbol' : '1.0-0' }}</span>
+            </div>
+          }
+        </div>
+      }
+    </mat-card>
+  </div>
+</div>

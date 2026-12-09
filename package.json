@@ -1,11 +1,12 @@
 {
   "name": "wolftei-autogestion",
-  "version": "0.4.8",
+  "version": "1.0.0",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
+    "test": "tsc -p tsconfig.spec.json && node --test \"out-tsc/spec/**/*.spec.js\"",
     "tauri": "tauri"
   },
   "private": true,

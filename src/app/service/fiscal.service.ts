@@ -1,7 +1,12 @@
-import { Injectable, inject } from '@angular/core';
-import { Observable, from } from 'rxjs';
-import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
-import { FirebaseService } from './firebase.service';
+import { Injectable, inject, NgZone } from '@angular/core';
+import { Observable, from, of } from 'rxjs';
+import { map } from 'rxjs/operators';
+import { AuthService } from './auth.service';
+import {
+  crearStreamDesdeBackend,
+  esEntornoTauri,
+  invocarBackend,
+} from '../core/ipc/tauri-ipc.util';
 
 export interface FiscalSettings {
   razonSocial: string;
@@ -16,13 +21,11 @@ export interface FiscalSettings {
   provincia: string;
   codigoPostal: string;
   puntoVenta: number;
-  // Datos bancarios
   cbu: string;
   alias: string;
   banco: string;
   titularCuenta: string;
   cuitTitular: string;
-  // Notas legales
   leyendaComprobante?: string;
   updatedAt?: string;
 }
@@ -48,50 +51,41 @@ export const FISCAL_DEFAULTS: FiscalSettings = {
   leyendaComprobante: 'Comprobante digital emitido conforme a normas fiscales y de autogestión de WolfTeI.',
 };
 
+/**
+ * Servicio de Configuración Fiscal conectado al backend Rust (`commands/fiscal.rs`).
+ */
 @Injectable({
   providedIn: 'root',
 })
 export class FiscalService {
-  private firebaseService = inject(FirebaseService);
-  private readonly DOC_PATH = 'settings/fiscal';
+  private authService = inject(AuthService);
+  private ngZone = inject(NgZone);
 
-  /**
-   * Escucha reactivamente la configuración fiscal de la empresa en Firestore.
-   * Si no existe o da error, devuelve los valores predeterminados corporativos de WolfTeI.
-   */
   listenFiscalSettings(): Observable<FiscalSettings> {
-    return new Observable<FiscalSettings>((observer) => {
-      const docRef = doc(this.firebaseService.db, this.DOC_PATH);
-
-      const unsubscribe = onSnapshot(
-        docRef,
-        (docSnap) => {
-          if (docSnap.exists()) {
-            observer.next({ ...FISCAL_DEFAULTS, ...(docSnap.data() as FiscalSettings) });
-          } else {
-            observer.next(FISCAL_DEFAULTS);
-          }
-        },
-        (error) => {
-          console.warn('Fallback a valores por defecto en FiscalService:', error);
-          observer.next(FISCAL_DEFAULTS);
-        }
-      );
-
-      return () => unsubscribe();
-    });
+    if (!esEntornoTauri()) {
+      return of(FISCAL_DEFAULTS);
+    }
+    return crearStreamDesdeBackend<FiscalSettings | null>({
+      sesionLista$: this.authService.sesionBackendLista$,
+      ngZone: this.ngZone,
+      eventoActualizacion: 'fiscal://actualizado',
+      comandoLista: 'obtener_fiscal_backend',
+      fallbackSinTauri: FISCAL_DEFAULTS,
+    }).pipe(map((raw) => (raw ? { ...FISCAL_DEFAULTS, ...raw } : FISCAL_DEFAULTS)));
   }
 
-  /**
-   * Guarda o actualiza los datos fiscales en Firestore.
-   */
   guardarConfiguracionFiscal(settings: Partial<FiscalSettings>): Observable<void> {
-    const docRef = doc(this.firebaseService.db, this.DOC_PATH);
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
+    }
     const data: FiscalSettings = {
       ...FISCAL_DEFAULTS,
       ...settings,
-      updatedAt: new Date().toISOString(),
     };
-    return from(setDoc(docRef, data, { merge: true }));
+    return from(
+      invocarBackend<void>(this.authService.sesionBackendLista$, 'guardar_fiscal_backend', {
+        settings: data,
+      })
+    );
   }
 }

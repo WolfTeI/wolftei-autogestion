@@ -1,0 +1,406 @@
+<mat-tab-group animationDuration="180ms" class="legales-tabs">
+  <!-- ── TAB 1: BUSCADOR PROBATORIO DE CLIENTES, PROYECTOS Y TIEMPOS (SIN DINERO) ── -->
+  <mat-tab label="Buscador Probatorio por Cliente">
+    <div class="leg-panel-wrap">
+      <div class="leg-kpis">
+        <mat-card class="leg-kpi">
+          <mat-icon>folder_shared</mat-icon>
+          <div>
+            <span>Clientes en Cartera</span>
+            <strong>{{ resumenEstados().clientes }}</strong>
+          </div>
+        </mat-card>
+        <mat-card class="leg-kpi">
+          <mat-icon>verified_user</mat-icon>
+          <div>
+            <span>Aceptaciones Web</span>
+            <strong>{{ resumenEstados().web }}</strong>
+          </div>
+        </mat-card>
+        <mat-card class="leg-kpi">
+          <mat-icon>draw</mat-icon>
+          <div>
+            <span>Actas / Presenciales</span>
+            <strong>{{ resumenEstados().presenciales }}</strong>
+          </div>
+        </mat-card>
+        <mat-card class="leg-kpi warn">
+          <mat-icon>gavel</mat-icon>
+          <div>
+            <span>Con Reclamo Activo</span>
+            <strong>{{ resumenEstados().reclamos }}</strong>
+          </div>
+        </mat-card>
+      </div>
+
+      <div class="search-bar-card">
+        <mat-form-field appearance="outline" class="search-input">
+          <mat-label>Buscar cliente, CUIT/DNI o proyecto contratado</mat-label>
+          <input
+            matInput
+            [ngModel]="filtroCliente()"
+            (ngModelChange)="filtroCliente.set($event)"
+            (keyup.enter)="buscarDossiers()"
+            placeholder="Ej. Ferni Garage, 30-7..., BHPH..."
+          />
+        </mat-form-field>
+        <button mat-flat-button color="primary" (click)="buscarDossiers()">
+          <mat-icon>search</mat-icon> Buscar Evidencia
+        </button>
+      </div>
+
+      <div class="dossier-layout">
+        <mat-card class="clients-list-card">
+          <h3>Clientes y Respaldos ({{ dossiers().length }})</h3>
+          @if (cargandoDossiers()) {
+            <p class="muted-msg">Consultando registros probatorios desde Rust...</p>
+          } @else if (dossiers().length === 0) {
+            <p class="muted-msg">No se encontraron clientes para ese criterio.</p>
+          } @else {
+            <div class="clients-scroll">
+              @for (cli of dossiers(); track cli.clientId || cli.nombre) {
+                <button
+                  type="button"
+                  class="client-row-btn"
+                  [class.active]="clienteSeleccionado()?.clientId === cli.clientId"
+                  [class.has-claim]="cli.tieneReclamoAbierto"
+                  (click)="seleccionarCliente(cli)"
+                >
+                  <div class="cli-main">
+                    <strong>{{ cli.nombre }}</strong>
+                    <small>{{ cli.empresa || 'Particular' }} · {{ cli.cuitDni || 'Sin CUIT/DNI' }}</small>
+                  </div>
+                  <div class="cli-badges">
+                    <span class="mini-pill">{{ cli.proyectosContratados.length }} proy.</span>
+                    <span class="mini-pill accent">{{ cli.totalDocumentos }} docs</span>
+                    @if (cli.tieneReclamoAbierto) {
+                      <span class="mini-pill danger">RECLAMO</span>
+                    }
+                  </div>
+                </button>
+              }
+            </div>
+          }
+        </mat-card>
+
+        <mat-card class="dossier-detail-card">
+          @if (clienteSeleccionado(); as sel) {
+            <div class="detail-head">
+              <div>
+                <div class="kicker">DOSSIER JURÍDICO PROBATORIO · SIN DATOS FINANCIEROS</div>
+                <h2>{{ sel.nombre }}</h2>
+                <p>
+                  <strong>CUIT/DNI:</strong> {{ sel.cuitDni || 'No registrado' }} ·
+                  <strong>Domicilio:</strong> {{ sel.direccion || 'No registrado' }} ·
+                  <strong>Email:</strong> {{ sel.email || '-' }}
+                </p>
+              </div>
+              <button mat-stroked-button (click)="mostrarFormPresencial.set(!mostrarFormPresencial())">
+                <mat-icon>{{ mostrarFormPresencial() ? 'close' : 'post_add' }}</mat-icon>
+                {{ mostrarFormPresencial() ? 'Cancelar' : 'Registrar Firma Presencial' }}
+              </button>
+            </div>
+
+            @if (mostrarFormPresencial()) {
+              <form [formGroup]="formPresencial" (ngSubmit)="registrarFirmaPresencial()" class="presencial-form">
+                <h3>Archivar Documento Firmado en Persona / Físico</h3>
+                <div class="form-grid-2">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Tipo de Plantilla</mat-label>
+                    <mat-select formControlName="plantillaCodigo">
+                      @for (t of plantillas(); track t.id) {
+                        <mat-option [value]="t.codigo">{{ t.titulo }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Título del Documento Firmado</mat-label>
+                    <input matInput formControlName="tituloDocumento" />
+                  </mat-form-field>
+                </div>
+
+                <div class="form-grid-3">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Proyecto Asociado</mat-label>
+                    <mat-select formControlName="proyectoId">
+                      <mat-option value="">General (Sin proyecto puntual)</mat-option>
+                      @for (p of sel.proyectosContratados; track p.proyectoId) {
+                        <mat-option [value]="p.proyectoId">{{ p.titulo }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Fecha de Firma</mat-label>
+                    <input matInput type="date" formControlName="fechaFirma" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Estado Jurídico</mat-label>
+                    <mat-select formControlName="estadoLegal">
+                      <mat-option value="vigente">Vigente</mat-option>
+                      <mat-option value="en_revision">En Revisión</mat-option>
+                      <mat-option value="reclamo">Reclamo Activo</mat-option>
+                      <mat-option value="rescindido">Rescindido</mat-option>
+                    </mat-select>
+                  </mat-form-field>
+                </div>
+
+                <div class="form-grid-3">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Firmante</mat-label>
+                    <input matInput formControlName="firmadoPorNombre" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>CUIT / DNI Firmante</mat-label>
+                    <input matInput formControlName="firmadoPorCuitDni" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Lugar / Escribanía</mat-label>
+                    <input matInput formControlName="lugarFirma" />
+                  </mat-form-field>
+                </div>
+
+                <mat-form-field appearance="outline" class="full-w">
+                  <mat-label>Observaciones legales o cláusulas particulares</mat-label>
+                  <textarea matInput rows="2" formControlName="observaciones"></textarea>
+                </mat-form-field>
+
+                <button mat-flat-button color="primary" type="submit" [disabled]="guardandoFirma()">
+                  <mat-icon>save</mat-icon> Archivar Evidencia Presencial
+                </button>
+              </form>
+            }
+
+            <!-- ── PROYECTOS CONTRATADOS Y TIEMPOS RECIBIDOS / ENTREGADOS ── -->
+            <div class="section-block">
+              <h3>Proyectos Contratados y Cronología de Recepción / Entrega</h3>
+              @if (sel.proyectosContratados.length === 0) {
+                <p class="muted-msg">Este cliente aún no registra proyectos contratados formalizados.</p>
+              } @else {
+                <div class="projects-timeline-list">
+                  @for (proj of sel.proyectosContratados; track proj.proyectoId) {
+                    <div class="proj-timeline-card">
+                      <div class="pt-head">
+                        <div>
+                          <strong>{{ proj.titulo }}</strong>
+                          <small>Estado técnico: {{ proj.estadoOperativo | uppercase }} · Fase: {{ proj.faseActual || 'N/D' }}</small>
+                        </div>
+                        <span class="garantia-tag">Garantía pactada: {{ proj.garantiaDias }} días</span>
+                      </div>
+
+                      <div class="timings-grid">
+                        <div class="t-item">
+                          <span>Propuesta emitida</span>
+                          <strong>{{ proj.fechaPropuesta ? (proj.fechaPropuesta | date: 'dd/MM/yyyy') : 'No consta' }}</strong>
+                        </div>
+                        <div class="t-item">
+                          <span>Visto por cliente</span>
+                          <strong>{{ proj.fechaVistoCliente ? (proj.fechaVistoCliente | date: 'dd/MM/yyyy HH:mm') : 'Sin registro' }}</strong>
+                        </div>
+                        <div class="t-item">
+                          <span>Aceptación Web</span>
+                          <strong>{{ proj.fechaAceptacionWeb ? (proj.fechaAceptacionWeb | date: 'dd/MM/yyyy HH:mm') : 'Presencial / Sin dato' }}</strong>
+                        </div>
+                        <div class="t-item">
+                          <span>Inicio desarrollo</span>
+                          <strong>{{ proj.fechaInicioDesarrollo ? (proj.fechaInicioDesarrollo | date: 'dd/MM/yyyy') : 'Pendiente' }}</strong>
+                        </div>
+                        <div class="t-item">
+                          <span>Plazo pactado</span>
+                          <strong>{{ proj.plazoPactadoDias ? proj.plazoPactadoDias + ' días' : 'Según anexo' }}</strong>
+                        </div>
+                        <div class="t-item">
+                          <span>Entrega / Acta</span>
+                          <strong>{{ proj.fechaEntregaActa ? (proj.fechaEntregaActa | date: 'dd/MM/yyyy') : 'En curso' }}</strong>
+                        </div>
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+
+            <!-- ── DOCUMENTACIÓN FIRMADA (WEB Y PRESENCIAL) ── -->
+            <div class="section-block">
+              <h3>Documentación Firmada y Respaldos ({{ sel.documentos.length }})</h3>
+              @if (sel.documentos.length === 0) {
+                <p class="muted-msg">No hay documentos web ni presenciales archivados para este cliente.</p>
+              } @else {
+                <div class="docs-evidence-list">
+                  @for (doc of sel.documentos; track doc.id) {
+                    <div class="doc-evidence-row" [class.reclamo]="doc.estadoLegal === 'reclamo'">
+                      <div class="doc-info">
+                        <div class="doc-badges-row">
+                          <span class="mod-badge" [class.web]="doc.modalidadFirma === 'web'">
+                            {{ doc.modalidadFirma === 'web' ? 'FIRMA WEB' : 'FIRMA PRESENCIAL' }}
+                          </span>
+                          <span class="code-badge">{{ doc.codigoVerificacion }}</span>
+                          <span class="state-badge">{{ doc.estadoLegal | uppercase }}</span>
+                        </div>
+                        <h4>{{ doc.tituloDocumento }}</h4>
+                        <p class="doc-meta">
+                          <strong>Firmante:</strong> {{ doc.firmadoPorNombre }} ({{ doc.firmadoPorCuitDni || 'S/D' }}) ·
+                          <strong>Fecha:</strong> {{ doc.fechaFirma ? (doc.fechaFirma | date: 'dd/MM/yyyy HH:mm') : '-' }}
+                          @if (doc.ipFirmante) {
+                            · <strong>IP:</strong> {{ doc.ipFirmante }}
+                          }
+                          @if (doc.lugarFirma) {
+                            · <strong>Origen:</strong> {{ doc.lugarFirma }}
+                          }
+                        </p>
+                        @if (doc.observaciones || doc.garantiaEstado) {
+                          <small class="doc-obs">{{ doc.garantiaEstado || doc.observaciones }}</small>
+                        }
+                      </div>
+
+                      <div class="doc-actions">
+                        <button mat-stroked-button (click)="descargarActaGarantia(sel, doc)" matTooltip="Descargar Acta PDF">
+                          <mat-icon>picture_as_pdf</mat-icon> PDF
+                        </button>
+                        @if (doc.fuente === 'registro_legal') {
+                          <button
+                            mat-stroked-button
+                            color="warn"
+                            (click)="marcarEstadoDocumento(doc, doc.estadoLegal === 'reclamo' ? 'vigente' : 'reclamo')"
+                          >
+                            <mat-icon>gavel</mat-icon>
+                            {{ doc.estadoLegal === 'reclamo' ? 'Cerrar Reclamo' : 'Marcar Reclamo' }}
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          } @else {
+            <p class="muted-msg">Seleccioná un cliente del listado izquierdo para ver su dossier legal.</p>
+          }
+        </mat-card>
+      </div>
+    </div>
+  </mat-tab>
+
+  <!-- ── TAB 2: PLANTILLAS Y DOCUMENTACIÓN VIGENTE EDITABLE ── -->
+  <mat-tab label="Contratos y Documentación Vigente">
+    <div class="templates-layout">
+      <mat-card class="tpl-list-card">
+        <div class="tpl-list-head">
+          <h3>Documentos por Área / Temática</h3>
+          <button mat-stroked-button (click)="nuevaPlantilla()">
+            <mat-icon>add</mat-icon> Nuevo
+          </button>
+        </div>
+
+        <div class="tematica-filter-bar">
+          @for (f of filtrosTematicas; track f.id) {
+            <button
+              type="button"
+              class="tematica-pill"
+              [class.active]="tematicaFiltro() === f.id"
+              (click)="tematicaFiltro.set(f.id)"
+            >
+              {{ f.label }}
+            </button>
+          }
+        </div>
+
+        <div class="tpl-items">
+          @for (grupo of gruposPlantillas(); track grupo.id) {
+            <div class="tpl-group-block">
+              <div class="tpl-group-header">
+                <mat-icon>{{ grupo.icono }}</mat-icon>
+                <span>{{ grupo.titulo }}</span>
+              </div>
+
+              @for (tpl of grupo.items; track tpl.id) {
+                <button
+                  type="button"
+                  class="tpl-btn"
+                  [class.active]="plantillaActivaId() === tpl.id"
+                  (click)="seleccionarPlantilla(tpl)"
+                >
+                  <div>
+                    <strong>{{ tpl.titulo }}</strong>
+                    <small>{{ tpl.codigo }} · {{ tpl.version }} · {{ tpl.vigente ? 'VIGENTE' : 'INACTIVO' }}</small>
+                    <span class="area-usage-tag">{{ etiquetaAreasConsumidoras(tpl.categoria) }}</span>
+                  </div>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </mat-card>
+
+      <mat-card class="tpl-editor-card">
+        <form [formGroup]="formPlantilla" (ngSubmit)="guardarPlantilla()" class="tpl-form">
+          <div class="editor-head">
+            <div>
+              <h3>Editor Maestro de Contratos, Estatutos y Plantillas Vigentes</h3>
+              <small class="muted-msg">Lo que guardes como vigente se usa automáticamente en Ventas, RRHH y Entregas.</small>
+            </div>
+            <mat-slide-toggle formControlName="vigente">Documento Vigente</mat-slide-toggle>
+          </div>
+
+          <div class="form-grid-3">
+            <mat-form-field appearance="outline">
+              <mat-label>Código Interno</mat-label>
+              <input matInput formControlName="codigo" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Categoría</mat-label>
+              <mat-select formControlName="categoria">
+                <mat-option value="contrato">Ventas · Contrato de Desarrollo / Clientes</mat-option>
+                <mat-option value="nda">Ventas · Confidencialidad (NDA)</mat-option>
+                <mat-option value="garantia">Entregas · Acta de Entrega y Garantía</mat-option>
+                <mat-option value="mantenimiento">Soporte · Mantenimiento / SLA</mat-option>
+                <mat-option value="empleado">RRHH · Contrato de Empleados / Colaboradores</mat-option>
+                <mat-option value="desvinculacion">RRHH · Desvinculación / Despido y Baja</mat-option>
+                <mat-option value="capacitacion">RRHH · Constancia de Capacitación</mat-option>
+                <mat-option value="estatuto">Interno · Estatuto / Reglamento Orgánico</mat-option>
+                <mat-option value="politica">Interno · Política / Compliance</mat-option>
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Versión Vigente</mat-label>
+              <input matInput formControlName="version" />
+            </mat-form-field>
+          </div>
+
+          <mat-form-field appearance="outline" class="full-w">
+            <mat-label>Título Oficial del Documento</mat-label>
+            <input matInput formControlName="titulo" />
+          </mat-form-field>
+
+          <div class="vars-toolbar">
+            <span class="vars-lbl">Insertar variable dinámica:</span>
+            @for (v of variablesPlantilla; track v) {
+              <button type="button" class="var-chip-btn" (click)="insertarVariable(v)">
+                + {{ v }}
+              </button>
+            }
+          </div>
+
+          <mat-form-field appearance="outline" class="full-w">
+            <mat-label>Cláusulas y Texto Legal Vigente (separar cada cláusula con una línea en blanco)</mat-label>
+            <textarea matInput rows="13" formControlName="contenidoMarkdown"></textarea>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-w">
+            <mat-label>Notas Jurídicas Internas / Uso en Otras Áreas</mat-label>
+            <textarea matInput rows="2" formControlName="notasInternas"></textarea>
+          </mat-form-field>
+
+          <div class="editor-actions">
+            <button mat-stroked-button type="button" (click)="previsualizarPdfPlantilla()">
+              <mat-icon>picture_as_pdf</mat-icon> Previsualizar / Descargar PDF
+            </button>
+            <button mat-flat-button color="primary" type="submit" [disabled]="guardandoPlantilla()">
+              <mat-icon>save</mat-icon>
+              {{ guardandoPlantilla() ? 'Guardando...' : 'Guardar y Publicar para las Áreas' }}
+            </button>
+          </div>
+        </form>
+      </mat-card>
+    </div>
+  </mat-tab>
+</mat-tab-group>

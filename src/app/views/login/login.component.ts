@@ -40,17 +40,10 @@ export class LoginComponent implements OnInit {
   hidePassword = true;
 
   ngOnInit(): void {
-    // Si ya existe sesión activa y válida, redirigir directo al Dashboard sin pedir credenciales
+    // Si ya existe sesión activa y válida, redirigir directo al workspace correspondiente
     if (this.authService.isLoggedIn()) {
-      this.router.navigate(['/dashboard']);
+      this.router.navigateByUrl(this.authService.rutaInicioUsuario());
     }
-  }
-
-  private async hashSHA256(message: string): Promise<string> {
-    const msgBuffer = new TextEncoder().encode(message);
-    const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
   async onSubmit() {
@@ -66,7 +59,7 @@ export class LoginComponent implements OnInit {
           next: (response) => {
             this.loading = false;
             if (response.user) {
-              this.router.navigate(['/dashboard']);
+              this.router.navigateByUrl(this.authService.rutaInicioUsuario());
             } else {
               this.showError(response.error || 'Autenticación fallida');
             }

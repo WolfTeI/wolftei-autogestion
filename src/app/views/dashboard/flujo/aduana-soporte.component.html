@@ -1,0 +1,88 @@
+<div class="soporte-shell">
+  <mat-card class="sop-selector-card">
+    <div class="sel-left">
+      <mat-icon>support_agent</mat-icon>
+      <div>
+        <h3>Aduana de Soporte Post-Venta</h3>
+        <p>Revisá documentación de uso y cobertura de garantía antes de escalar a Programación o Ventas.</p>
+      </div>
+    </div>
+
+    <div class="sel-controls">
+      <mat-form-field appearance="outline" class="proj-field">
+        <mat-label>Proyecto del Cliente</mat-label>
+        <mat-select [value]="proyectoIdSel()" (selectionChange)="proyectoIdSel.set($event.value)">
+          @for (p of proyectos(); track p.id) {
+            <mat-option [value]="p.id">{{ p.title }} · ({{ p.clientName }})</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <button mat-stroked-button type="button" (click)="abrirExpediente()" [disabled]="!proyectoIdSel()">
+        <mat-icon>open_in_new</mat-icon> Ver Expediente
+      </button>
+    </div>
+  </mat-card>
+
+  @if (proyectoActivo(); as p) {
+    <div class="sop-grid">
+      <mat-card class="sop-card">
+        <h4>Documentación de Uso & Cobertura</h4>
+        <div class="garantia-banner" [class.ok]="estadoGarantia().vigente" [class.expired]="!estadoGarantia().vigente">
+          <mat-icon>{{ estadoGarantia().vigente ? 'verified_user' : 'history_toggle_off' }}</mat-icon>
+          <span>{{ estadoGarantia().detalle }}</span>
+        </div>
+
+        <div class="manual-reader">
+          <strong>Manual / Guía de Uso de la App:</strong>
+          @if (p.manualUso) {
+            <p>{{ p.manualUso }}</p>
+          } @else {
+            <p class="muted">Aún no se redactó el manual en la bitácora del proyecto. Podés completarlo en el expediente.</p>
+          }
+        </div>
+
+        @if (p.bitacoraDocumentos?.length) {
+          <div class="last-notes">
+            <strong>Última documentación de áreas:</strong>
+            @for (nota of p.bitacoraDocumentos.slice(0, 3); track nota.id) {
+              <div class="note-mini">
+                <small>{{ nota.fechaIso | date: 'dd/MM/yyyy' }} · {{ nota.areaOrigen }}</small>
+                <strong>{{ nota.titulo }}</strong>
+              </div>
+            }
+          </div>
+        }
+      </mat-card>
+
+      <mat-card class="sop-card">
+        <h4>Clasificación y Derivación del Caso del Cliente</h4>
+        <form [formGroup]="formTicket" class="sop-form">
+          <mat-form-field appearance="outline" class="full-w">
+            <mat-label>Asunto del reclamo o consulta*</mat-label>
+            <input matInput formControlName="titulo" placeholder="Ej. Error al emitir PDF / Consulta cómo exportar reporte" />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="full-w">
+            <mat-label>Detalle de lo reportado por el cliente*</mat-label>
+            <textarea matInput rows="4" formControlName="descripcion"></textarea>
+          </mat-form-field>
+
+          <div class="triage-actions">
+            <button mat-stroked-button type="button" (click)="procesarCaso('uso_resuelto')" [disabled]="enviando()">
+              <mat-icon>menu_book</mat-icon> Duda de Uso (Resuelto)
+            </button>
+
+            <button mat-flat-button color="warn" type="button" (click)="procesarCaso('bug_programacion')" [disabled]="enviando()">
+              <mat-icon>bug_report</mat-icon> Bug → Enviar a Programación
+            </button>
+
+            <button mat-flat-button color="primary" type="button" (click)="procesarCaso('mejora_ventas')" [disabled]="enviando()">
+              <mat-icon>request_quote</mat-icon> Mejora Nueva → Derivar a Ventas
+            </button>
+          </div>
+        </form>
+      </mat-card>
+    </div>
+  }
+</div>

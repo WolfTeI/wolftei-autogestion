@@ -1,0 +1,203 @@
+<div class="org-container">
+  <div class="org-header">
+    <div>
+      <h1>Organización, Roles & Usuarios</h1>
+      <p class="subtitle">
+        Administración jerárquica de Departamentos, Áreas y cuentas del equipo validada desde Rust.
+      </p>
+    </div>
+  </div>
+
+  @if (cargando()) {
+    <div class="loading-box">
+      <mat-spinner diameter="42"></mat-spinner>
+      <p>Cargando estructura organizacional desde el backend...</p>
+    </div>
+  } @else {
+    <div class="org-grid-top">
+      <!-- ── FORMULARIO ALTA DE USUARIO ── -->
+      <mat-card class="org-card">
+        <div class="card-head">
+          <mat-icon>person_add</mat-icon>
+          <div>
+            <h3>Alta de Cuenta</h3>
+            <small>Registra en Firebase Auth + /usuarios sin cerrar tu sesión</small>
+          </div>
+        </div>
+
+        <form [formGroup]="formUsuario" (ngSubmit)="crearUsuario()" class="usr-form">
+          <mat-form-field appearance="outline">
+            <mat-label>Correo electrónico</mat-label>
+            <input matInput type="email" formControlName="email" placeholder="nombre@wolftei.com.ar" />
+          </mat-form-field>
+
+          <div class="row-2">
+            <mat-form-field appearance="outline">
+              <mat-label>Usuario</mat-label>
+              <input matInput formControlName="username" placeholder="Ej: juan_dev" />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline">
+              <mat-label>Nombre completo</mat-label>
+              <input matInput formControlName="nombreCompleto" placeholder="Nombre y Apellido" />
+            </mat-form-field>
+          </div>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Contraseña inicial (mín. 8 caracteres)</mat-label>
+            <input matInput type="password" formControlName="password" />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline">
+            <mat-label>Rol Jerárquico</mat-label>
+            <mat-select formControlName="role" (selectionChange)="alCambiarRol($event.value)">
+              @for (r of rolesDisponibles(); track r.value) {
+                <mat-option [value]="r.value">{{ r.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          @if (rolSeleccionado() === 'ejecutivo' || rolSeleccionado() === 'empleado') {
+            <mat-form-field appearance="outline">
+              <mat-label>Departamento</mat-label>
+              <mat-select formControlName="departamentoId" (selectionChange)="alCambiarDepto($event.value)">
+                @for (d of departamentos(); track d.id) {
+                  <mat-option [value]="d.id">{{ d.nombre }} ({{ d.id }})</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+
+          @if (rolSeleccionado() === 'empleado') {
+            <mat-form-field appearance="outline">
+              <mat-label>Área Operativa</mat-label>
+              <mat-select formControlName="areaId">
+                @for (a of areasFiltradasUsuario(); track a.id) {
+                  <mat-option [value]="a.id">{{ a.nombre }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+
+          <button mat-flat-button color="primary" type="submit" [disabled]="formUsuario.invalid || guardandoUsuario()">
+            @if (guardandoUsuario()) {
+              <mat-spinner diameter="18"></mat-spinner>
+            } @else {
+              <mat-icon>how_to_reg</mat-icon>
+            }
+            Crear Usuario en el Sistema
+          </button>
+        </form>
+      </mat-card>
+
+      <!-- ── NÓMINA DE USUARIOS ── -->
+      <mat-card class="org-card">
+        <div class="card-head">
+          <mat-icon>badge</mat-icon>
+          <div>
+            <h3>Cuentas Autorizadas ({{ usuarios().length }})</h3>
+            <small>Control de acceso activo y alcance asignado</small>
+          </div>
+        </div>
+
+        <div class="users-list">
+          @for (u of usuarios(); track u.uid || u.username) {
+            <div class="user-row" [class.disabled]="!u.activo">
+              <div class="u-info">
+                <div class="u-title">
+                  <strong>{{ u.nombreCompleto || u.username }}</strong>
+                  <span class="role-pill" [class]="'role-' + u.role">{{ u.role }}</span>
+                  @if (!u.activo) {
+                    <span class="off-pill">Deshabilitado</span>
+                  }
+                </div>
+                <span class="u-meta">
+                  {{ u.email || u.username }}
+                  @if (u.departamentoId) { · Depto: {{ u.departamentoId }} }
+                  @if (u.areaId) { · Área: {{ u.areaId }} }
+                </span>
+              </div>
+
+              @if (u.uid && u.uid !== authService.currentUser()?.uid) {
+                <button
+                  mat-stroked-button
+                  [color]="u.activo ? 'warn' : 'primary'"
+                  (click)="alternarEstadoUsuario(u)"
+                >
+                  <mat-icon>{{ u.activo ? 'block' : 'check_circle' }}</mat-icon>
+                  {{ u.activo ? 'Deshabilitar' : 'Habilitar' }}
+                </button>
+              }
+            </div>
+          }
+        </div>
+      </mat-card>
+    </div>
+
+    <!-- ── ORGANIGRAMA: DEPARTAMENTOS Y ÁREAS ── -->
+    <div class="deptos-section">
+      <h2>Estructura por Departamentos y Áreas</h2>
+
+      <div class="deptos-grid">
+        @for (d of departamentos(); track d.id) {
+          <mat-card class="depto-card">
+            <div class="depto-top">
+              <strong>{{ d.nombre }}</strong>
+              <span class="code-tag">{{ d.id }}</span>
+            </div>
+
+            <div class="areas-chips">
+              @for (a of areasDeDepartamento(d.id); track a.id) {
+                <span class="area-pill" [matTooltip]="'Código: ' + a.id">{{ a.nombre }}</span>
+              }
+            </div>
+          </mat-card>
+        }
+      </div>
+
+      <div class="quick-forms-row">
+        <mat-card class="org-card compact-card">
+          <h4>Agregar Departamento</h4>
+          <form [formGroup]="formDepto" (ngSubmit)="guardarDepartamento()" class="inline-form">
+            <mat-form-field appearance="outline">
+              <mat-label>Código (ej. MKT)</mat-label>
+              <input matInput formControlName="id" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Nombre</mat-label>
+              <input matInput formControlName="nombre" />
+            </mat-form-field>
+            <button mat-stroked-button color="primary" type="submit" [disabled]="formDepto.invalid">
+              Guardar
+            </button>
+          </form>
+        </mat-card>
+
+        <mat-card class="org-card compact-card">
+          <h4>Agregar Área a Departamento</h4>
+          <form [formGroup]="formArea" (ngSubmit)="guardarArea()" class="inline-form">
+            <mat-form-field appearance="outline">
+              <mat-label>Código (ej. DES_UX)</mat-label>
+              <input matInput formControlName="id" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Departamento</mat-label>
+              <mat-select formControlName="departamentoId">
+                @for (d of departamentos(); track d.id) {
+                  <mat-option [value]="d.id">{{ d.nombre }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Nombre del Área</mat-label>
+              <input matInput formControlName="nombre" />
+            </mat-form-field>
+            <button mat-stroked-button color="primary" type="submit" [disabled]="formArea.invalid">
+              Guardar
+            </button>
+          </form>
+        </mat-card>
+      </div>
+    </div>
+  }
+</div>

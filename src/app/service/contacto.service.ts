@@ -1,16 +1,11 @@
-import { Injectable, inject } from '@angular/core';
-import { Observable, from } from 'rxjs';
+import { Injectable, inject, NgZone } from '@angular/core';
+import { Observable, from, of } from 'rxjs';
+import { AuthService } from './auth.service';
 import {
-  collection,
-  doc,
-  getDocs,
-  addDoc,
-  deleteDoc,
-  query,
-  orderBy,
-  onSnapshot,
-} from 'firebase/firestore';
-import { FirebaseService } from './firebase.service';
+  crearStreamDesdeBackend,
+  esEntornoTauri,
+  invocarBackend,
+} from '../core/ipc/tauri-ipc.util';
 
 export interface Mail {
   id?: string;
@@ -23,108 +18,56 @@ export interface Mail {
 }
 
 /**
- * Servicio de mensajería y contacto web conectado directamente con Firestore ('contacto').
+ * Fachada de Mensajería Web delegada al backend nativo en Rust (`commands/contacto.rs`).
  */
 @Injectable({
   providedIn: 'root',
 })
 export class ContactoService {
-  private firebaseService = inject(FirebaseService);
-  private readonly COLLECTION_NAME = 'contacto';
+  private authService = inject(AuthService);
+  private ngZone = inject(NgZone);
 
-  /**
-   * Envía / registra un nuevo mensaje en Firestore.
-   */
-  sendMail(message: Mail): Observable<any> {
-    return from(this.addMessage(message));
+  sendMail(message: Mail): Observable<{ id: string; message: string }> {
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
+    }
+    return from(
+      invocarBackend<{ id: string; message: string }>(
+        this.authService.sesionBackendLista$,
+        'enviar_mensaje_backend',
+        { message }
+      )
+    );
   }
 
-  private async addMessage(message: Mail): Promise<any> {
-    const colRef = collection(this.firebaseService.db, this.COLLECTION_NAME);
-    const payload = {
-      name: message.name,
-      email: message.email,
-      subject: message.subject,
-      message: message.message,
-      source: message.source || 'web',
-      createdAt: new Date().toISOString(),
-    };
-
-    const docRef = await addDoc(colRef, payload);
-    return { id: docRef.id, message: 'Mensaje enviado con éxito' };
-  }
-
-  /**
-   * Escucha mensajes en tiempo real utilizando onSnapshot de Firestore.
-   */
   listenMessages(): Observable<Mail[]> {
-    return new Observable<Mail[]>((observer) => {
-      const colRef = collection(this.firebaseService.db, this.COLLECTION_NAME);
-      const q = query(colRef, orderBy('createdAt', 'desc'));
-      
-      const unsubscribe = onSnapshot(
-        q,
-        (snapshot) => {
-          const messages = snapshot.docs.map((docSnap) => ({
-            id: docSnap.id,
-            ...(docSnap.data() as Omit<Mail, 'id'>),
-          }));
-          observer.next(messages);
-        },
-        (error) => {
-          console.warn('Fallo query ordenada en listenMessages, usando fallback sin orden:', error);
-          const unsubsFallback = onSnapshot(
-            colRef,
-            (snapFallback) => {
-              const msgs = snapFallback.docs.map((d) => ({
-                id: d.id,
-                ...(d.data() as Omit<Mail, 'id'>),
-              }));
-              observer.next(msgs);
-            },
-            (err) => observer.error(err)
-          );
-          return () => unsubsFallback();
-        }
-      );
-
-      return () => unsubscribe();
+    return crearStreamDesdeBackend<Mail[]>({
+      sesionLista$: this.authService.sesionBackendLista$,
+      ngZone: this.ngZone,
+      eventoActualizacion: 'contacto://actualizado',
+      comandoLista: 'listar_mensajes_backend',
+      fallbackSinTauri: [],
+      pollIntervalMs: 30000,
     });
   }
 
-  /**
-   * Obtiene todos los mensajes recibidos desde la web.
-   */
   getMessages(): Observable<Mail[]> {
-    return from(this.fetchMessages());
+    if (!esEntornoTauri()) return of([]);
+    return from(
+      invocarBackend<Mail[]>(this.authService.sesionBackendLista$, 'listar_mensajes_backend')
+    );
   }
 
-  private async fetchMessages(): Promise<Mail[]> {
-    const colRef = collection(this.firebaseService.db, this.COLLECTION_NAME);
-    let snapshot;
-    try {
-      const q = query(colRef, orderBy('createdAt', 'desc'));
-      snapshot = await getDocs(q);
-    } catch {
-      snapshot = await getDocs(colRef);
+  deleteMessage(id: string): Observable<{ message: string }> {
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
     }
-
-    return snapshot.docs.map((docSnap) => ({
-      id: docSnap.id,
-      ...(docSnap.data() as Omit<Mail, 'id'>),
-    }));
-  }
-
-  /**
-   * Elimina un mensaje por su ID.
-   */
-  deleteMessage(id: string): Observable<any> {
-    return from(this.deleteMessageById(id));
-  }
-
-  private async deleteMessageById(id: string): Promise<any> {
-    const docRef = doc(this.firebaseService.db, this.COLLECTION_NAME, id);
-    await deleteDoc(docRef);
-    return { message: 'Mensaje eliminado con éxito' };
+    return from(
+      invocarBackend<{ message: string }>(
+        this.authService.sesionBackendLista$,
+        'eliminar_mensaje_backend',
+        { id }
+      )
+    );
   }
 }
