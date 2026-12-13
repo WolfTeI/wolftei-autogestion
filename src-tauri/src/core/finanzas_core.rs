@@ -1,15 +1,39 @@
 use crate::core::fecha_util::ahora_iso_utc;
-use rand::RngCore;
+pub use crate::core::finanzas_core_egresos::{
+    preparar_confirmacion_pago_egreso, preparar_nuevo_gasto,
+};
+use crate::core::generar_id_csprng;
 use serde_json::{json, Map, Value};
 
 /// Genera un número de recibo único criptográficamente seguro (`REC-YYMMDD-XXXXXX`) (OWASP A02).
 pub fn generar_numero_recibo_csprng() -> String {
     let hoy = ahora_iso_utc();
-    let yymmdd = format!("{}{}{}", &hoy[2..4], &hoy[5..7], &hoy[8..10]);
-    let mut bytes = [0u8; 3];
-    rand::rng().fill_bytes(&mut bytes);
-    let hex: String = bytes.iter().map(|b| format!("{:02X}", b)).collect();
-    format!("REC-{}-{}", yymmdd, hex)
+    let hex = generar_id_csprng("", 3, true);
+    format!("REC-{}{}{}-{}", &hoy[2..4], &hoy[5..7], &hoy[8..10], hex)
+}
+
+/// Convierte un monto pagado en `moneda_pago` a la moneda del contrato (`moneda_contrato`) usando `tipo_cambio`.
+pub fn equivalente_en_moneda_contrato(
+    monto: f64,
+    moneda_pago: &str,
+    moneda_contrato: &str,
+    tipo_cambio: f64,
+) -> f64 {
+    if moneda_pago == moneda_contrato {
+        return monto;
+    }
+    let tc = if tipo_cambio.is_finite() && tipo_cambio > 1.0 {
+        tipo_cambio
+    } else {
+        1.0
+    };
+    if moneda_contrato == "USD" && moneda_pago == "ARS" {
+        return (monto / tc * 100.0).round() / 100.0;
+    }
+    if moneda_contrato == "ARS" && moneda_pago == "USD" {
+        return (monto * tc * 100.0).round() / 100.0;
+    }
+    monto
 }
 
 /// Valida y normaliza un cobro nuevo antes de registrarlo en `payments`.
@@ -34,16 +58,52 @@ pub fn preparar_nuevo_pago(input: &Value) -> Result<Value, String> {
         .map(str::to_string)
         .unwrap_or_else(generar_numero_recibo_csprng);
 
+    let moneda_pago = if obj.get("currency").and_then(|v| v.as_str()) == Some("ARS") {
+        "ARS"
+    } else {
+        "USD"
+    };
+    let moneda_contrato = obj
+        .get("contractCurrency")
+        .and_then(|v| v.as_str())
+        .filter(|s| *s == "ARS" || *s == "USD")
+        .unwrap_or(moneda_pago);
+    let tc = obj.get("exchangeRate").and_then(|v| v.as_f64()).unwrap_or(1.0);
+    if !tc.is_finite() || tc <= 0.0 {
+        return Err("La cotización debe ser mayor a cero.".to_string());
+    }
+    if moneda_pago != moneda_contrato && tc <= 1.0 {
+        return Err(
+            "Indicá la cotización del dólar (ej: 1250) para imputar un pago en pesos sobre contrato USD o viceversa."
+                .to_string(),
+        );
+    }
+
+    let equiv_contrato = equivalente_en_moneda_contrato(amount, moneda_pago, moneda_contrato, tc);
+
     let ahora = ahora_iso_utc();
+    let fecha_hoy = &ahora[..10];
+    let fecha_cobro = obj
+        .get("fechaCobro")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| s.len() >= 10 && s.as_bytes().get(4) == Some(&b'-') && s.as_bytes().get(7) == Some(&b'-'))
+        .map(|s| &s[..10])
+        .unwrap_or(fecha_hoy);
+
     Ok(json!({
         "propuestaId": obj.get("propuestaId").cloned().unwrap_or(Value::Null),
         "clientId": obj.get("clientId").cloned().unwrap_or(Value::Null),
         "amount": amount,
-        "currency": obj.get("currency").and_then(|v| v.as_str()).unwrap_or("USD"),
-        "exchangeRate": obj.get("exchangeRate").and_then(|v| v.as_f64()).unwrap_or(1.0),
+        "currency": moneda_pago,
+        "contractCurrency": moneda_contrato,
+        "exchangeRate": tc,
+        "montoEquivalenteContrato": equiv_contrato,
         "concept": obj.get("concept").and_then(|v| v.as_str()).unwrap_or("anticipo"),
         "paymentMethod": obj.get("paymentMethod").and_then(|v| v.as_str()).unwrap_or("transferencia"),
         "receiptNumber": receipt,
+        "fechaCobro": fecha_cobro,
+        "periodoMes": &fecha_cobro[..7],
         "notes": obj.get("notes").and_then(|v| v.as_str()).unwrap_or("").trim().chars().take(400).collect::<String>(),
         "createdAt": ahora,
         "updatedAt": ahora,
@@ -129,53 +189,6 @@ pub fn resolver_cliente_pago_huerfano(
         .and_then(|pj| pj.get("clientId").and_then(|v| v.as_str()))
         .filter(|s| !s.is_empty())
         .map(str::to_string)
-}
-
-/// Valida y normaliza un registro de gasto u orden de inversión en `expenses`.
-pub fn preparar_nuevo_gasto(input: &Value) -> Result<Value, String> {
-    let Some(obj) = input.as_object() else {
-        return Err("Datos de gasto inválidos.".to_string());
-    };
-
-    let concepto: String = obj
-        .get("concepto")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .unwrap_or("")
-        .chars()
-        .take(180)
-        .collect();
-    if concepto.is_empty() {
-        return Err("El concepto del gasto es obligatorio.".to_string());
-    }
-
-    let monto = obj
-        .get("monto")
-        .and_then(|v| v.as_f64())
-        .ok_or_else(|| "El monto del gasto debe ser numérico.".to_string())?;
-    if !monto.is_finite() || monto <= 0.0 {
-        return Err("El monto del gasto debe ser mayor a cero.".to_string());
-    }
-
-    let ahora = ahora_iso_utc();
-    let fecha_hoy = &ahora[..10];
-
-    Ok(json!({
-        "fecha": obj.get("fecha").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).unwrap_or(fecha_hoy),
-        "concepto": concepto,
-        "monto": monto,
-        "currency": obj.get("currency").and_then(|v| v.as_str()).unwrap_or("USD"),
-        "tipoCambio": obj.get("tipoCambio").and_then(|v| v.as_f64()).unwrap_or(1.0),
-        "categoria": obj.get("categoria").and_then(|v| v.as_str()).unwrap_or("otro"),
-        "tipoDestino": obj.get("tipoDestino").and_then(|v| v.as_str()).unwrap_or("gasto_operativo"),
-        "metodoPago": obj.get("metodoPago").and_then(|v| v.as_str()).unwrap_or("transferencia"),
-        "comprobanteRef": obj.get("comprobanteRef").and_then(|v| v.as_str()).unwrap_or("").trim().chars().take(80).collect::<String>(),
-        "proyectoId": obj.get("proyectoId").cloned().unwrap_or(Value::Null),
-        "proyectoTitulo": obj.get("proyectoTitulo").cloned().unwrap_or(Value::Null),
-        "notas": obj.get("notas").and_then(|v| v.as_str()).unwrap_or("").trim().chars().take(400).collect::<String>(),
-        "createdAt": ahora,
-        "updatedAt": ahora,
-    }))
 }
 
 #[cfg(test)]

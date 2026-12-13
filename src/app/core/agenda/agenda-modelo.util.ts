@@ -85,6 +85,23 @@ export interface ItemAgendaUnificado {
   creadoPorNombre?: string;
 }
 
+const HITOS_PROYECTO_DEF: ReadonlyArray<{
+  campo: keyof Pick<
+    ProyectoAgendaFuente,
+    'fechaVistaPrevia' | 'fechaDemo' | 'fechaMvp' | 'fechaEntrega'
+  >;
+  usarEndDate?: boolean;
+  tipo: string;
+  label: string;
+  color: string;
+  icono: string;
+}> = [
+  { campo: 'fechaVistaPrevia', tipo: 'vista_previa', label: 'Vista Previa / Wireframe', color: '#f59e0b', icono: 'design_services' },
+  { campo: 'fechaDemo', tipo: 'demo', label: 'Demo de Avance', color: '#8b5cf6', icono: 'live_tv' },
+  { campo: 'fechaMvp', tipo: 'mvp', label: 'Entrega MVP', color: '#38bdf8', icono: 'rocket_launch' },
+  { campo: 'fechaEntrega', usarEndDate: true, tipo: 'entrega', label: 'Puesta en Producción', color: '#10b981', icono: 'task_alt' },
+];
+
 export const META_CATEGORIAS_EVENTO: Record<
   CategoriaEventoPropio,
   { label: string; color: string; icono: string }
@@ -230,31 +247,11 @@ export function construirItemsAgenda(params: {
   const hoy = params.referenciaHoy || new Date();
   const list: ItemAgendaUnificado[] = [];
 
-  const proyectosActivos = params.proyectos.filter(
-    (p) => p.status !== 'archivado' && p.status !== 'cancelado'
-  );
-
-  const hitosDefinicion: ReadonlyArray<{
-    campo: keyof Pick<
-      ProyectoAgendaFuente,
-      'fechaVistaPrevia' | 'fechaDemo' | 'fechaMvp' | 'fechaEntrega'
-    >;
-    usarEndDate?: boolean;
-    tipo: string;
-    label: string;
-    color: string;
-    icono: string;
-  }> = [
-    { campo: 'fechaVistaPrevia', tipo: 'vista_previa', label: 'Vista Previa / Wireframe', color: '#f59e0b', icono: 'design_services' },
-    { campo: 'fechaDemo', tipo: 'demo', label: 'Demo de Avance', color: '#8b5cf6', icono: 'live_tv' },
-    { campo: 'fechaMvp', tipo: 'mvp', label: 'Entrega MVP', color: '#38bdf8', icono: 'rocket_launch' },
-    { campo: 'fechaEntrega', usarEndDate: true, tipo: 'entrega', label: 'Puesta en Producción', color: '#10b981', icono: 'task_alt' },
-  ];
-
-  for (const p of proyectosActivos) {
+  for (const p of params.proyectos) {
+    if (p.status === 'archivado' || p.status === 'cancelado') continue;
     const pid = p.id || '';
     const cname = p.clientName || 'Cliente';
-    for (const def of hitosDefinicion) {
+    for (const def of HITOS_PROYECTO_DEF) {
       const fechaCruda = def.usarEndDate ? p.fechaEntrega || p.endDate : p[def.campo];
       const f = normalizarFechaISO(fechaCruda);
       if (!f) continue;

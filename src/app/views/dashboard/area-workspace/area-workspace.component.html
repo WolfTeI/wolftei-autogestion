@@ -91,15 +91,15 @@
 
       <!-- ── ADMINISTRACIÓN Y FINANZAS ── -->
       @case ('ADM_FAC') {
-        <app-finanzas [tabInicial]="0"></app-finanzas>
+        <app-finanzas modoVista="cobranzas"></app-finanzas>
       }
 
       @case ('ADM_PAG') {
-        <app-finanzas [tabInicial]="1"></app-finanzas>
+        <app-finanzas modoVista="gastos"></app-finanzas>
       }
 
       @case ('ADM_CON') {
-        <app-finanzas [tabInicial]="2"></app-finanzas>
+        <app-finanzas modoVista="contabilidad"></app-finanzas>
       }
 
       <!-- ── DIRECCIÓN Y LEGALES ── -->

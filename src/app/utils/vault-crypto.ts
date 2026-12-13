@@ -6,15 +6,16 @@
 export class VaultCrypto {
   private static readonly ALGORITHM = 'AES-GCM';
   private static readonly KEY_LENGTH = 256;
+  private static readonly ENCODER = new TextEncoder();
+  private static readonly DECODER = new TextDecoder();
 
   /**
    * Deriva una CryptoKey de AES-256 a partir de una clave maestra o PIN usando PBKDF2 con SHA-256.
    */
   private static async deriveKey(passphrase: string, salt: Uint8Array): Promise<CryptoKey> {
-    const enc = new TextEncoder();
     const keyMaterial = await crypto.subtle.importKey(
       'raw',
-      enc.encode(passphrase),
+      this.ENCODER.encode(passphrase),
       { name: 'PBKDF2' },
       false,
       ['deriveKey']
@@ -50,11 +51,10 @@ export class VaultCrypto {
     crypto.getRandomValues(iv);
 
     const key = await this.deriveKey(masterKey, salt);
-    const enc = new TextEncoder();
     const cipherBuffer = await crypto.subtle.encrypt(
       { name: this.ALGORITHM, iv: iv as any },
       key,
-      enc.encode(plainText)
+      this.ENCODER.encode(plainText)
     );
 
     return {
@@ -85,8 +85,7 @@ export class VaultCrypto {
         cipherBuffer as any
       );
 
-      const dec = new TextDecoder();
-      return dec.decode(decryptedBuffer);
+      return this.DECODER.decode(decryptedBuffer);
     } catch (err) {
       console.error('Error al descifrar credencial:', err);
       throw new Error('No se pudo descifrar la credencial (clave incorrecta o datos corruptos).');

@@ -1,4 +1,5 @@
-import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -9,7 +10,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { combineLatest, of, Subscription } from 'rxjs';
+import { of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
 import { ProyectosService, Proyecto } from '../../../service/proyectos.service';
@@ -58,7 +59,7 @@ export interface ResenaMarketing {
   templateUrl: './marketing-workspace.component.html',
   styleUrl: './marketing-workspace.component.scss',
 })
-export class MarketingWorkspaceComponent implements OnInit, OnDestroy {
+export class MarketingWorkspaceComponent implements OnInit {
   private proyectosService = inject(ProyectosService);
   private clientesService = inject(ClientesService);
   private contactoService = inject(ContactoService);
@@ -67,14 +68,20 @@ export class MarketingWorkspaceComponent implements OnInit, OnDestroy {
   private whatsappService = inject(WhatsAppService);
   private fb = inject(FormBuilder);
   private snackBar = inject(MatSnackBar);
+  private destroyRef = inject(DestroyRef);
 
-  private sub?: Subscription;
-  private subPromo?: Subscription;
-
-  proyectos = signal<Proyecto[]>([]);
-  clientes = signal<Cliente[]>([]);
-  mensajes = signal<Mail[]>([]);
-  propuestas = signal<Propuesta[]>([]);
+  proyectos = toSignal(this.proyectosService.listenProyectos().pipe(catchError(() => of([] as Proyecto[]))), {
+    initialValue: [] as Proyecto[],
+  });
+  clientes = toSignal(this.clientesService.listenClientes().pipe(catchError(() => of([] as Cliente[]))), {
+    initialValue: [] as Cliente[],
+  });
+  mensajes = toSignal(this.contactoService.listenMessages().pipe(catchError(() => of([] as Mail[]))), {
+    initialValue: [] as Mail[],
+  });
+  propuestas = toSignal(this.propuestasService.listenPropuestas().pipe(catchError(() => of([] as Propuesta[]))), {
+    initialValue: [] as Propuesta[],
+  });
   filtroAudiencia = signal<string>('');
   guardandoPromo = signal<boolean>(false);
 
@@ -140,20 +147,8 @@ export class MarketingWorkspaceComponent implements OnInit, OnDestroy {
   });
 
   ngOnInit(): void {
-    this.sub = combineLatest({
-      proyectos: this.proyectosService.listenProyectos().pipe(catchError(() => of([]))),
-      clientes: this.clientesService.listenClientes().pipe(catchError(() => of([]))),
-      mensajes: this.contactoService.listenMessages().pipe(catchError(() => of([]))),
-      propuestas: this.propuestasService.listenPropuestas().pipe(catchError(() => of([]))),
-    }).subscribe(({ proyectos, clientes, mensajes, propuestas }) => {
-      this.proyectos.set(proyectos);
-      this.clientes.set(clientes);
-      this.mensajes.set(mensajes);
-      this.propuestas.set(propuestas);
-    });
-
     this.settingsService.fetchSettings();
-    this.subPromo = this.settingsService.settings$.subscribe((s) => {
+    this.settingsService.settings$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((s) => {
       this.formPromo.patchValue(
         {
           promoActive: !!s.promoActive,
@@ -163,11 +158,6 @@ export class MarketingWorkspaceComponent implements OnInit, OnDestroy {
         { emitEvent: false }
       );
     });
-  }
-
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
-    this.subPromo?.unsubscribe();
   }
 
   alternarVitrina(r: ResenaMarketing, publicada: boolean): void {

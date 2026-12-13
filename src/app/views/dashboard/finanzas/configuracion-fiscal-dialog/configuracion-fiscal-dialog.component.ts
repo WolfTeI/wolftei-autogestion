@@ -1,4 +1,6 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { take } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatDialogRef, MatDialogModule } from '@angular/material/dialog';
@@ -35,6 +37,7 @@ export class ConfiguracionFiscalDialogComponent implements OnInit {
   private dialogRef = inject(MatDialogRef<ConfiguracionFiscalDialogComponent>);
   private fiscalService = inject(FiscalService);
   private snackBar = inject(MatSnackBar);
+  private destroyRef = inject(DestroyRef);
 
   cargando = signal<boolean>(true);
   guardando = signal<boolean>(false);
@@ -84,18 +87,21 @@ export class ConfiguracionFiscalDialogComponent implements OnInit {
   }
 
   private cargarDatos(): void {
-    this.fiscalService.listenFiscalSettings().subscribe({
-      next: (settings) => {
-        if (settings) {
-          this.form.patchValue(settings);
-        }
-        this.cargando.set(false);
-      },
-      error: (err) => {
-        console.error('Error al cargar datos fiscales:', err);
-        this.cargando.set(false);
-      },
-    });
+    this.fiscalService
+      .listenFiscalSettings()
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (settings) => {
+          if (settings) {
+            this.form.patchValue(settings);
+          }
+          this.cargando.set(false);
+        },
+        error: (err) => {
+          console.error('Error al cargar datos fiscales:', err);
+          this.cargando.set(false);
+        },
+      });
   }
 
   guardar(): void {

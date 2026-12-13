@@ -2,719 +2,673 @@
   <div class="finanzas-header">
     <div class="header-titles">
       <div class="title-with-badge">
-        <h1>Finanzas & Reputación</h1>
+        <h1>{{ tituloArea() }}</h1>
         <span class="badge-live">EN VIVO</span>
       </div>
-      <p class="subtitle">
-        Control de cobranzas, cuentas corrientes, emisión de recibos oficiales y moderación de testimonios.
-      </p>
+      <p class="subtitle">{{ subtituloArea() }}</p>
     </div>
 
     <div class="header-actions">
-      <button mat-stroked-button (click)="abrirConfiguracionFiscal()" matTooltip="Configurar datos fiscales ARCA, Monotributo y cuentas bancarias">
-        <mat-icon>account_balance</mat-icon>
-        Configuración Fiscal ARCA
-      </button>
-      <button mat-stroked-button color="primary" (click)="exportarLibroCobranzasCSV()" matTooltip="Exportar libro de cobranzas a CSV">
-        <mat-icon>file_download</mat-icon>
-        Exportar Libro CSV
-      </button>
+      @if (modoVista === 'contabilidad' || modoVista === 'completo') {
+        <button mat-stroked-button (click)="abrirConfiguracionFiscal()">
+          <mat-icon>account_balance</mat-icon> Configuración Fiscal ARCA
+        </button>
+        <button mat-flat-button color="accent" (click)="abrirRegistrarGasto('retiro_capital')">
+          <mat-icon>savings</mat-icon> + Retiro de Ganancias
+        </button>
+        <button mat-stroked-button color="primary" (click)="exportarLibroContableCSV()">
+          <mat-icon>file_download</mat-icon> Exportar Contable CSV
+        </button>
+      } @else if (modoVista === 'cobranzas') {
+        <button mat-stroked-button color="primary" (click)="exportarLibroCobranzasCSV()">
+          <mat-icon>file_download</mat-icon> Exportar Cobranzas CSV
+        </button>
+      } @else if (modoVista === 'gastos') {
+        <button mat-flat-button color="warn" (click)="abrirRegistrarGasto('gasto_operativo')">
+          <mat-icon>add</mat-icon> + Registrar Gasto o Compra
+        </button>
+      }
     </div>
   </div>
 
   @if (cargando()) {
     <div class="loading-state">
       <mat-spinner diameter="48"></mat-spinner>
-      <p>Cargando información contable y reseñas...</p>
+      <p>Sincronizando registros desde el núcleo financiero...</p>
     </div>
   } @else {
-    <mat-tab-group [selectedIndex]="tabInicial" animationDuration="200ms" class="custom-tabs">
-      
-      <!-- ── TAB 1: COBRANZAS Y CUENTAS CORRIENTES ── -->
-      <mat-tab>
-        <ng-template mat-tab-label>
-          <mat-icon class="tab-icon">payments</mat-icon>
-          <span>Cobranzas & Cuentas Corrientes</span>
-        </ng-template>
-
-        <div class="tab-content">
-          <!-- KPIs Financieros -->
-          <div class="kpis-grid">
-            <mat-card class="kpi-card cobrado-usd">
-              <div class="kpi-icon-wrap">
-                <mat-icon>attach_money</mat-icon>
-              </div>
-              <div class="kpi-info">
-                <span class="kpi-label">Cobrado en Dólares</span>
-                <strong class="kpi-amount">{{ totalCobradoUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
-                <small class="kpi-desc">Total acreditado en USD</small>
-              </div>
-            </mat-card>
-
-            <mat-card class="kpi-card cobrado-ars">
-              <div class="kpi-icon-wrap">
-                <mat-icon>account_balance_wallet</mat-icon>
-              </div>
-              <div class="kpi-info">
-                <span class="kpi-label">Cobrado en Pesos</span>
-                <strong class="kpi-amount">{{ totalCobradoARS() | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</strong>
-                <small class="kpi-desc">Total acreditado en ARS</small>
-              </div>
-            </mat-card>
-
-            <mat-card class="kpi-card pendiente-usd">
-              <div class="kpi-icon-wrap">
-                <mat-icon>pending_actions</mat-icon>
-              </div>
-              <div class="kpi-info">
-                <span class="kpi-label">Por Cobrar en USD</span>
-                <strong class="kpi-amount">{{ saldoPendienteUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
-                <small class="kpi-desc">Anticipos y saldos pendientes</small>
-              </div>
-            </mat-card>
-
-            <mat-card class="kpi-card pendiente-ars">
-              <div class="kpi-icon-wrap">
-                <mat-icon>receipt_long</mat-icon>
-              </div>
-              <div class="kpi-info">
-                <span class="kpi-label">Por Cobrar en ARS</span>
-                <strong class="kpi-amount">{{ saldoPendienteARS() | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</strong>
-                <small class="kpi-desc">Anticipos y saldos pendientes</small>
-              </div>
-            </mat-card>
-          </div>
-
-          <!-- Sección Cuentas por Cobrar (Saldos pendientes) -->
-          <div class="section-box">
-            <div class="section-header">
-              <div>
-                <h2>Cuentas por Cobrar (Propuestas Aceptadas)</h2>
-                <p>Contratos en curso con anticipos o saldos pendientes de acreditación.</p>
-              </div>
-              <span class="badge-count">{{ cuentasPorCobrar().length }} pendientes</span>
-            </div>
-
-            @if (cuentasPorCobrar().length === 0) {
-              <div class="empty-box">
-                <mat-icon>check_circle</mat-icon>
-                <span>¡Excelente! No hay contratos activos con saldos adeudados.</span>
-              </div>
-            } @else {
-              <div class="table-container">
-                <table mat-table [dataSource]="cuentasPorCobrar()" class="custom-table">
-                  <ng-container matColumnDef="cliente">
-                    <th mat-header-cell *matHeaderCellDef>Cliente</th>
-                    <td mat-cell *matCellDef="let c">
-                      <strong>{{ c.clientName }}</strong>
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="proyecto">
-                    <th mat-header-cell *matHeaderCellDef>Proyecto / Propuesta</th>
-                    <td mat-cell *matCellDef="let c">
-                      <span class="project-title">{{ c.projectTitle }}</span>
-                      @if (c.ordenCobroTipo) {
-                        <div style="font-size: 0.72rem; color: #eab308; margin-top: 2px;">
-                          {{ c.ordenCobroTipo }}
-                        </div>
-                      }
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="total">
-                    <th mat-header-cell *matHeaderCellDef>Inversión Total</th>
-                    <td mat-cell *matCellDef="let c">
-                      {{ c.totalAmount | currency: c.currency : 'symbol' : '1.0-0' }} {{ c.currency }}
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="cobrado">
-                    <th mat-header-cell *matHeaderCellDef>Cobrado</th>
-                    <td mat-cell *matCellDef="let c">
-                      <div class="cobrado-cell">
-                        <span class="cobrado-val">{{ c.totalCobrado | currency: c.currency : 'symbol' : '1.0-0' }}</span>
-                        <div class="progress-bar-wrap">
-                          <div class="progress-bar-fill" [style.width.%]="c.porcentajeCobrado"></div>
-                        </div>
-                        <small class="pct-text">{{ c.porcentajeCobrado }}%</small>
-                      </div>
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="saldo">
-                    <th mat-header-cell *matHeaderCellDef>Saldo Pendiente</th>
-                    <td mat-cell *matCellDef="let c">
-                      <strong class="saldo-alert">
-                        {{ c.saldoPendiente | currency: c.currency : 'symbol' : '1.0-0' }} {{ c.currency }}
-                      </strong>
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="acciones">
-                    <th mat-header-cell *matHeaderCellDef class="text-right">Acción</th>
-                    <td mat-cell *matCellDef="let c" class="text-right">
-                      <button mat-flat-button color="primary" class="btn-action-cobrar" (click)="cobrarCuentaPendiente(c)">
-                        <mat-icon>add_card</mat-icon> Registrar Cobro
-                      </button>
-                    </td>
-                  </ng-container>
-
-                  <tr mat-header-row *matHeaderRowDef="columnasPendientes"></tr>
-                  <tr mat-row *matRowDef="let row; columns: columnasPendientes;"></tr>
-                </table>
-              </div>
-            }
-          </div>
-
-          <!-- Sección Historial de Cobros / Libro Diario -->
-          <div class="section-box">
-            <div class="section-header">
-              <div>
-                <h2>Libro Diario de Cobranzas y Recibos</h2>
-                <p>Historial cronológico de pagos recibidos con descarga instantánea de Recibo Oficial en PDF.</p>
-              </div>
-              <span class="badge-count">{{ pagos().length }} recibos</span>
-            </div>
-
-            @if (pagos().length === 0) {
-              <div class="empty-box">
-                <mat-icon>receipt</mat-icon>
-                <span>Aún no hay cobranzas registradas en el sistema.</span>
-              </div>
-            } @else {
-              <div class="table-container">
-                <table mat-table [dataSource]="pagos()" class="custom-table">
-                  <ng-container matColumnDef="fecha">
-                    <th mat-header-cell *matHeaderCellDef>Fecha</th>
-                    <td mat-cell *matCellDef="let p">
-                      {{ p.createdAt | date: 'dd/MM/yyyy HH:mm' }}
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="recibo">
-                    <th mat-header-cell *matHeaderCellDef>Recibo N°</th>
-                    <td mat-cell *matCellDef="let p">
-                      <code class="recibo-code">{{ p.receiptNumber || 'REC-S/N' }}</code>
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="cliente">
-                    <th mat-header-cell *matHeaderCellDef>Cliente</th>
-                    <td mat-cell *matCellDef="let p">
-                      <strong>{{ getNombreClienteDePago(p) }}</strong>
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="concepto">
-                    <th mat-header-cell *matHeaderCellDef>Concepto</th>
-                    <td mat-cell *matCellDef="let p">
-                      <span class="badge-concepto" [class]="p.concept">
-                        {{ p.concept | uppercase }}
-                      </span>
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="metodo">
-                    <th mat-header-cell *matHeaderCellDef>Medio de Pago</th>
-                    <td mat-cell *matCellDef="let p">
-                      <span class="badge-metodo">{{ p.paymentMethod | uppercase }}</span>
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="monto">
-                    <th mat-header-cell *matHeaderCellDef>Monto Acreditado</th>
-                    <td mat-cell *matCellDef="let p">
-                      <strong class="monto-val">
-                        {{ p.amount | currency: p.currency : 'symbol' : '1.0-0' }} {{ p.currency }}
-                      </strong>
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="acciones">
-                    <th mat-header-cell *matHeaderCellDef class="text-right">Recibo Oficial</th>
-                    <td mat-cell *matCellDef="let p" class="text-right">
-                      <button
-                        mat-stroked-button
-                        color="primary"
-                        class="btn-sm"
-                        (click)="descargarRecibo(p)"
-                        matTooltip="Descargar Recibo Oficial en PDF firmado"
-                      >
-                        <mat-icon>picture_as_pdf</mat-icon> Descargar PDF
-                      </button>
-                      <button
-                        mat-icon-button
-                        color="warn"
-                        (click)="eliminarCobro(p)"
-                        matTooltip="Anular comprobante"
-                      >
-                        <mat-icon>delete_outline</mat-icon>
-                      </button>
-                    </td>
-                  </ng-container>
-
-                  <tr mat-header-row *matHeaderRowDef="columnasPagos"></tr>
-                  <tr mat-row *matRowDef="let row; columns: columnasPagos;"></tr>
-                </table>
-              </div>
-            }
-          </div>
-        </div>
-      </mat-tab>
-
-      <!-- ── TAB 2: GASTOS & INVERSIONES DE LA EMPRESA ── -->
-      <mat-tab>
-        <ng-template mat-tab-label>
-          <mat-icon class="tab-icon">account_balance_wallet</mat-icon>
-          <span>Gastos & Inversiones ({{ gastos().length }})</span>
-        </ng-template>
-
-        <div class="tab-content">
-          <!-- KPIs de Egresos -->
-          <div class="kpis-grid">
-            <mat-card class="kpi-card gasto-opex">
-              <div class="kpi-icon-wrap">
-                <mat-icon>trending_down</mat-icon>
-              </div>
-              <div class="kpi-info">
-                <span class="kpi-label">Gastos Operativos (OPEX)</span>
-                <strong class="kpi-amount">{{ totalGastosUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
-                <small class="kpi-desc">Hosting, licencias, servicios, APIs</small>
-              </div>
-            </mat-card>
-
-            <mat-card class="kpi-card gasto-capex">
-              <div class="kpi-icon-wrap">
-                <mat-icon>devices</mat-icon>
-              </div>
-              <div class="kpi-info">
-                <span class="kpi-label">Inversión en Activos (CAPEX)</span>
-                <strong class="kpi-amount">{{ totalInversionUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
-                <small class="kpi-desc">Hardware, equipamiento, infraestructura</small>
-              </div>
-            </mat-card>
-
-            <mat-card class="kpi-card gasto-total-ars">
-              <div class="kpi-icon-wrap">
-                <mat-icon>currency_exchange</mat-icon>
-              </div>
-              <div class="kpi-info">
-                <span class="kpi-label">Egresos en Pesos</span>
-                <strong class="kpi-amount">{{ totalEgresosARS() | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</strong>
-                <small class="kpi-desc">Gastos locales + Inversiones</small>
-              </div>
-            </mat-card>
-
-            <mat-card class="kpi-card gasto-total-usd">
-              <div class="kpi-icon-wrap">
-                <mat-icon>receipt_long</mat-icon>
-              </div>
-              <div class="kpi-info">
-                <span class="kpi-label">Total Egresos Globales</span>
-                <strong class="kpi-amount">{{ totalEgresosUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
-                <small class="kpi-desc">OPEX + CAPEX combinados</small>
-              </div>
-            </mat-card>
-          </div>
-
-          <!-- Barra de Filtros y Registro de Gastos -->
-          <div class="section-box">
-            <div class="section-header">
-              <div>
-                <h2>Libro de Gastos e Inversiones</h2>
-                <p>Registro ordenado de costos operativos y activos de capital para reporte contable.</p>
-              </div>
-
-              <div class="actions-group">
-                <div class="filter-pills">
-                  <button
-                    mat-button
-                    [class.active-pill]="filtroTipoGasto() === 'todos'"
-                    (click)="setFiltroTipoGasto('todos')"
-                  >
-                    Todos ({{ gastos().length }})
-                  </button>
-                  <button
-                    mat-button
-                    [class.active-pill]="filtroTipoGasto() === 'gasto_operativo'"
-                    (click)="setFiltroTipoGasto('gasto_operativo')"
-                  >
-                    Operativos (OPEX)
-                  </button>
-                  <button
-                    mat-button
-                    [class.active-pill]="filtroTipoGasto() === 'inversion'"
-                    (click)="setFiltroTipoGasto('inversion')"
-                  >
-                    Inversión (CAPEX)
-                  </button>
-                </div>
-
-                <button mat-stroked-button (click)="exportarGastosCSV()" matTooltip="Exportar libro de gastos a CSV para contador">
-                  <mat-icon>file_download</mat-icon>
-                  Exportar CSV
-                </button>
-                <button mat-flat-button color="primary" (click)="abrirRegistrarGasto()">
-                  <mat-icon>add</mat-icon>
-                  + Registrar Gasto
-                </button>
-              </div>
-            </div>
-
-            @if (gastosFiltrados().length === 0) {
-              <div class="empty-box">
-                <mat-icon>savings</mat-icon>
-                <span>No hay gastos registrados en esta categoría. Registrá compras, servidores o licencias para mantener el balance al día.</span>
-              </div>
-            } @else {
-              <div class="table-container">
-                <table mat-table [dataSource]="gastosFiltrados()" class="custom-table">
-                  <ng-container matColumnDef="fecha">
-                    <th mat-header-cell *matHeaderCellDef>Fecha</th>
-                    <td mat-cell *matCellDef="let g">
-                      {{ g.fecha | date: 'dd/MM/yyyy' }}
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="concepto">
-                    <th mat-header-cell *matHeaderCellDef>Concepto / Proveedor</th>
-                    <td mat-cell *matCellDef="let g">
-                      <div class="gasto-concepto-cell">
-                        <strong>{{ g.concepto }}</strong>
-                        @if (g.proveedor) {
-                          <span class="proveedor-sub">Prov: {{ g.proveedor }}</span>
-                        }
-                      </div>
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="categoria">
-                    <th mat-header-cell *matHeaderCellDef>Categoría</th>
-                    <td mat-cell *matCellDef="let g">
-                      @let cat = getCategoriaInfo(g.categoria);
-                      <span class="badge-categoria" [style.color]="cat.color" [style.borderColor]="cat.color + '40'">
-                        <mat-icon class="cat-icon">{{ cat.icon }}</mat-icon>
-                        {{ cat.label }}
-                      </span>
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="tipoDestino">
-                    <th mat-header-cell *matHeaderCellDef>Destino</th>
-                    <td mat-cell *matCellDef="let g">
-                      <span class="badge-destino" [class.capex]="g.tipoDestino === 'inversion'">
-                        {{ g.tipoDestino === 'inversion' ? 'CAPEX (Activo)' : 'OPEX (Operativo)' }}
-                      </span>
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="metodoPago">
-                    <th mat-header-cell *matHeaderCellDef>Medio de Pago</th>
-                    <td mat-cell *matCellDef="let g">
-                      <span class="badge-metodo">{{ g.metodoPago | uppercase }}</span>
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="comprobanteRef">
-                    <th mat-header-cell *matHeaderCellDef>Comprobante / Factura</th>
-                    <td mat-cell *matCellDef="let g">
-                      @if (g.comprobanteRef) {
-                        <code class="recibo-code">{{ g.comprobanteRef }}</code>
-                      } @else {
-                        <span class="text-muted">Sin comprobante</span>
-                      }
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="monto">
-                    <th mat-header-cell *matHeaderCellDef>Monto</th>
-                    <td mat-cell *matCellDef="let g">
-                      <strong class="monto-val egreso-val">
-                        -{{ g.monto | currency: g.currency : 'symbol' : '1.0-0' }} {{ g.currency }}
-                      </strong>
-                    </td>
-                  </ng-container>
-
-                  <ng-container matColumnDef="acciones">
-                    <th mat-header-cell *matHeaderCellDef class="text-right">Acción</th>
-                    <td mat-cell *matCellDef="let g" class="text-right">
-                      <button
-                        mat-icon-button
-                        color="warn"
-                        (click)="eliminarGasto(g)"
-                        matTooltip="Eliminar registro de gasto"
-                      >
-                        <mat-icon>delete_outline</mat-icon>
-                      </button>
-                    </td>
-                  </ng-container>
-
-                  <tr mat-header-row *matHeaderRowDef="columnasGastos"></tr>
-                  <tr mat-row *matRowDef="let row; columns: columnasGastos;"></tr>
-                </table>
-              </div>
-            }
-          </div>
-        </div>
-      </mat-tab>
-
-      <!-- ── TAB 3: BALANCE & RENTABILIDAD (P&L) ── -->
-      <mat-tab>
-        <ng-template mat-tab-label>
-          <mat-icon class="tab-icon">query_stats</mat-icon>
-          <span>Balance & Rentabilidad</span>
-        </ng-template>
-
-        <div class="tab-content">
-          <!-- Cuadro de Rentabilidad y P&L -->
-          <div class="balance-summary-grid">
-            <mat-card class="balance-card ingreso">
-              <div class="b-header">
-                <span class="b-label">Ingresos Reales Cobrados</span>
-                <mat-icon class="b-icon">trending_up</mat-icon>
-              </div>
-              <strong class="b-amount">{{ totalCobradoUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
-              <small class="b-sub">+ {{ totalCobradoARS() | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS cobrados</small>
-            </mat-card>
-
-            <mat-card class="balance-card opex">
-              <div class="b-header">
-                <span class="b-label">Gastos Operativos (OPEX)</span>
-                <mat-icon class="b-icon">trending_down</mat-icon>
-              </div>
-              <strong class="b-amount">{{ totalGastosUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
-              <small class="b-sub">+ {{ totalGastosARS() | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS en costos</small>
-            </mat-card>
-
-            <mat-card class="balance-card operativa">
-              <div class="b-header">
-                <span class="b-label">Ganancia Operativa Neta</span>
-                <mat-icon class="b-icon">savings</mat-icon>
-              </div>
-              <strong class="b-amount">{{ gananciaOperativaUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
-              <div class="badge-margen">
-                Margen Rentabilidad: {{ margenRentabilidadPercent() }}%
-              </div>
-            </mat-card>
-
-            <mat-card class="balance-card caja">
-              <div class="b-header">
-                <span class="b-label">Caja Real Disponible</span>
-                <mat-icon class="b-icon">account_balance</mat-icon>
-              </div>
-              <strong class="b-amount">{{ cajaDisponibleUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
-              <small class="b-sub">Descontando CAPEX ({{ totalInversionUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD invertidos)</small>
-            </mat-card>
-          </div>
-
-          <!-- Tabla Contable Ejecutiva -->
-          <div class="section-box">
-            <div class="section-header">
-              <div>
-                <h2>Estado de Resultados y Flujo de Fondos (P&L Ejecutivo)</h2>
-                <p>Consolidado contable de ingresos por servicios, costo de estructura e inversión patrimonial.</p>
-              </div>
-              <button mat-stroked-button color="primary" (click)="exportarGastosCSV()">
-                <mat-icon>print</mat-icon> Reporte Contable
-              </button>
-            </div>
-
-            <div class="pnl-table-wrap">
-              <table class="pnl-table">
-                <thead>
-                  <tr>
-                    <th>Concepto Contable</th>
-                    <th class="text-right">Dólares (USD)</th>
-                    <th class="text-right">Pesos (ARS)</th>
-                    <th>Naturaleza e Impacto Financiero</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr class="row-positivo">
-                    <td>
-                      <div class="concept-title">
-                        <mat-icon>add_circle</mat-icon>
-                        <strong>Ingresos Operativos Cobrados</strong>
-                      </div>
-                    </td>
-                    <td class="text-right"><strong>{{ totalCobradoUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong></td>
-                    <td class="text-right"><strong>{{ totalCobradoARS() | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</strong></td>
-                    <td>Fondos efectivamente acreditados por proyectos y desarrollos finalizados o anticipos.</td>
-                  </tr>
-
-                  <tr class="row-negativo">
-                    <td>
-                      <div class="concept-title">
-                        <mat-icon>remove_circle</mat-icon>
-                        <span>Gastos Operativos de Estructura (OPEX)</span>
-                      </div>
-                    </td>
-                    <td class="text-right text-red">-{{ totalGastosUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</td>
-                    <td class="text-right text-red">-{{ totalGastosARS() | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</td>
-                    <td>Costos corrientes requeridos para operar: hosting, APIs, servidores, impuestos.</td>
-                  </tr>
-
-                  <tr class="row-subtotal">
-                    <td>
-                      <div class="concept-title">
-                        <mat-icon>equalizer</mat-icon>
-                        <strong>Resultado Operativo / Ganancia Neta</strong>
-                      </div>
-                    </td>
-                    <td class="text-right text-green"><strong>{{ gananciaOperativaUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong></td>
-                    <td class="text-right text-green"><strong>{{ (totalCobradoARS() - totalGastosARS()) | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</strong></td>
-                    <td><strong>Margen del negocio: {{ margenRentabilidadPercent() }}% sobre facturación cobrada.</strong></td>
-                  </tr>
-
-                  <tr class="row-negativo">
-                    <td>
-                      <div class="concept-title">
-                        <mat-icon>devices</mat-icon>
-                        <span>Inversiones en Activos y Hardware (CAPEX)</span>
-                      </div>
-                    </td>
-                    <td class="text-right text-purple">-{{ totalInversionUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</td>
-                    <td class="text-right text-purple">-{{ totalInversionARS() | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</td>
-                    <td>Bienes de capital adquiridos por la empresa (no es pérdida, es activo propio).</td>
-                  </tr>
-
-                  <tr class="row-final">
-                    <td>
-                      <div class="concept-title">
-                        <mat-icon>account_balance</mat-icon>
-                        <strong>Caja Neta Líquida Disponible</strong>
-                      </div>
-                    </td>
-                    <td class="text-right text-highlight"><strong>{{ cajaDisponibleUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong></td>
-                    <td class="text-right text-highlight"><strong>{{ (totalCobradoARS() - totalEgresosARS()) | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</strong></td>
-                    <td><strong>Superávit real disponible en cuentas bancarias para reinversión o dividendos.</strong></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <!-- Proyección y Asesoría Contable -->
-            <div class="advice-card">
-              <mat-icon class="advice-icon">lightbulb</mat-icon>
-              <div class="advice-text">
-                <strong>Consejo de Planificación para WolfTeI:</strong>
-                <p>
-                  Mantené un colchón de caja operativa de al menos 3 a 6 meses de costos fijos antes de realizar grandes inversiones de capital.
-                  Al momento de presentar información a tu contador, utilizá el botón <em>Exportar CSV</em> tanto en Cobranzas como en Gastos para facilitarle la conciliación fiscal y declaraciones juradas de Monotributo.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </mat-tab>
-
-      <!-- ── TAB 4: MODERACIÓN DE RESEÑAS WEB ── -->
-      <mat-tab>
-        <ng-template mat-tab-label>
-          <mat-icon class="tab-icon">rate_review</mat-icon>
-          <span>Moderador de Reseñas ({{ resenas().length }})</span>
-        </ng-template>
-
-        <div class="tab-content">
-          <!-- Banner de Satisfacción General -->
-          <div class="satisfaction-banner">
-            <div class="banner-score">
-              <span class="score-number">{{ promedioEstrellas() }}</span>
-              <div class="stars-display">
-                @for (star of [1,2,3,4,5]; track star) {
-                  <mat-icon class="star-gold">
-                    {{ star <= promedioEstrellas() ? 'star' : (star - 0.5 <= promedioEstrellas() ? 'star_half' : 'star_border') }}
-                  </mat-icon>
-                }
-              </div>
-              <small class="score-sub">Puntuación Media CSAT</small>
-            </div>
-
-            <div class="banner-kpis">
-              <div class="kpi-mini">
-                <strong>{{ resenas().length }}</strong>
-                <span>Reseñas Recibidas</span>
-              </div>
-              <div class="kpi-mini">
-                <strong>{{ tasaSatisfaccion() }}%</strong>
-                <span>Índice de Satisfacción</span>
-              </div>
-              <div class="kpi-mini">
-                <strong>{{ resenas().filter(r => r.publicada).length }}</strong>
-                <span>Publicadas en Web</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Listado de Reseñas para Moderación -->
-          <div class="reviews-section">
-            <div class="section-header">
-              <div>
-                <h2>Opiniones de Clientes (/feedback)</h2>
-                <p>Revisá las valoraciones y decidí cuáles se publican en el sitio web institucional.</p>
-              </div>
-            </div>
-
-            @if (resenas().length === 0) {
-              <div class="empty-box">
-                <mat-icon>sentiment_satisfied</mat-icon>
-                <span>Aún no hay reseñas completadas por clientes. Entregá proyectos para enviarles su link de feedback.</span>
-              </div>
-            } @else {
-              <div class="reviews-grid">
-                @for (item of resenas(); track item.proyectoId) {
-                  <mat-card class="review-card" [class.publicada]="item.publicada">
-                    <div class="review-header">
-                      <div class="review-meta">
-                        <div class="client-avatar">
-                          {{ item.clientName.charAt(0) | uppercase }}
-                        </div>
-                        <div>
-                          <strong>{{ item.clientName }}</strong>
-                          <span class="review-project">{{ item.proyectoTitle }}</span>
-                        </div>
-                      </div>
-                      <div class="stars-row">
-                        @for (s of [1,2,3,4,5]; track s) {
-                          <mat-icon class="star-icon" [class.filled]="s <= item.stars">star</mat-icon>
-                        }
-                      </div>
-                    </div>
-
-                    <div class="review-body">
-                      @if (item.comment) {
-                        <p class="comment-text">"{{ item.comment }}"</p>
-                      } @else {
-                        <p class="comment-empty">El cliente calificó con {{ item.stars }} estrellas sin comentario adicional.</p>
-                      }
-                      <small class="review-date">Recibida el {{ item.fecha | date: 'dd/MM/yyyy' }}</small>
-                    </div>
-
-                    <div class="review-footer">
-                      <div class="toggle-wrap">
-                        <mat-slide-toggle
-                          color="primary"
-                          [checked]="item.publicada"
-                          (change)="cambiarEstadoPublicacion(item, $event.checked)"
-                        >
-                          <span class="toggle-label">
-                            {{ item.publicada ? 'Visible en Web' : 'Privada / Oculta' }}
-                          </span>
-                        </mat-slide-toggle>
-                      </div>
-
-                      <button mat-icon-button (click)="copiarTestimonio(item)" matTooltip="Copiar testimonio para redes o WhatsApp">
-                        <mat-icon>content_copy</mat-icon>
-                      </button>
-                    </div>
-                  </mat-card>
-                }
-              </div>
-            }
-          </div>
-        </div>
-      </mat-tab>
-    </mat-tab-group>
+    @if (modoVista === 'cobranzas') {
+      <ng-container *ngTemplateOutlet="vistaCobranzas"></ng-container>
+    } @else if (modoVista === 'gastos') {
+      <ng-container *ngTemplateOutlet="vistaGastos"></ng-container>
+    } @else if (modoVista === 'contabilidad') {
+      <ng-container *ngTemplateOutlet="vistaContabilidad"></ng-container>
+    } @else {
+      <mat-tab-group [selectedIndex]="tabInicial" animationDuration="200ms" class="custom-tabs">
+        <mat-tab label="Facturación y Cobranzas">
+          <ng-container *ngTemplateOutlet="vistaCobranzas"></ng-container>
+        </mat-tab>
+        <mat-tab label="Pagos, Gastos y Compras">
+          <ng-container *ngTemplateOutlet="vistaGastos"></ng-container>
+        </mat-tab>
+        <mat-tab label="Contabilidad y Balances Mensuales">
+          <ng-container *ngTemplateOutlet="vistaContabilidad"></ng-container>
+        </mat-tab>
+      </mat-tab-group>
+    }
   }
 </div>
+
+<!-- ══════════════════════════════════════════════════════════════════ -->
+<!-- ÁREA 1: FACTURACIÓN Y COBRANZAS (ADM_FAC)                          -->
+<!-- ══════════════════════════════════════════════════════════════════ -->
+<ng-template #vistaCobranzas>
+  <div class="tab-content">
+    <div class="kpis-grid">
+      <mat-card class="kpi-card cobrado-usd">
+        <div class="kpi-icon-wrap"><mat-icon>attach_money</mat-icon></div>
+        <div class="kpi-info">
+          <span class="kpi-label">Cobrado en Dólares</span>
+          <strong class="kpi-amount">{{ totalCobradoUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
+          <small class="kpi-desc">Ingresos acreditados</small>
+        </div>
+      </mat-card>
+      <mat-card class="kpi-card cobrado-ars">
+        <div class="kpi-icon-wrap"><mat-icon>account_balance_wallet</mat-icon></div>
+        <div class="kpi-info">
+          <span class="kpi-label">Cobrado en Pesos</span>
+          <strong class="kpi-amount">{{ totalCobradoARS() | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</strong>
+          <small class="kpi-desc">Ingresos acreditados</small>
+        </div>
+      </mat-card>
+      <mat-card class="kpi-card pendiente-usd">
+        <div class="kpi-icon-wrap"><mat-icon>pending_actions</mat-icon></div>
+        <div class="kpi-info">
+          <span class="kpi-label">Lo que Falta Cobrar USD</span>
+          <strong class="kpi-amount">{{ saldoPendienteUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
+          <small class="kpi-desc">Señas: USD {{ porCobrarSenasUSD() | number:'1.0-0' }} · Saldos: USD {{ porCobrarSaldosUSD() | number:'1.0-0' }}</small>
+        </div>
+      </mat-card>
+      <mat-card class="kpi-card pendiente-ars">
+        <div class="kpi-icon-wrap"><mat-icon>receipt_long</mat-icon></div>
+        <div class="kpi-info">
+          <span class="kpi-label">Lo que Falta Cobrar ARS</span>
+          <strong class="kpi-amount">{{ saldoPendienteARS() | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</strong>
+          <small class="kpi-desc">Señas: ARS {{ porCobrarSenasARS() | number:'1.0-0' }} · Saldos: ARS {{ porCobrarSaldosARS() | number:'1.0-0' }}</small>
+        </div>
+      </mat-card>
+    </div>
+
+    <div class="period-bar" style="margin-bottom: 18px;">
+      <div class="period-info">
+        <mat-icon>calendar_month</mat-icon>
+        <div>
+          <strong>Cobranzas por Mes: {{ etiquetaMes(periodoContable()) }}</strong>
+          <small>Filtrá los recibos emitidos por fecha real de ingreso del dinero.</small>
+        </div>
+      </div>
+      <mat-form-field appearance="outline" class="period-select" subscriptSizing="dynamic">
+        <mat-label>Mes de Cobro</mat-label>
+        <mat-select [value]="periodoContable()" (selectionChange)="periodoContable.set($event.value)">
+          <mat-option value="todos">Todos los Meses</mat-option>
+          @for (per of balanceContable().periodosDisponibles; track per) {
+            <mat-option [value]="per">{{ etiquetaMes(per) }} ({{ per }})</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+
+    <div class="section-box">
+      <div class="section-header">
+        <div>
+          <h2>Cuentas por Cobrar (Señas y Saldos Finales)</h2>
+          <p>Propuestas firmadas o proyectos con Demo aprobada esperando acreditación.</p>
+        </div>
+        <span class="badge-count">{{ cuentasPorCobrar().length }} pendientes</span>
+      </div>
+
+      @if (cuentasPorCobrar().length === 0) {
+        <div class="empty-box">
+          <mat-icon>check_circle</mat-icon>
+          <span>No hay contratos activos con saldos adeudados.</span>
+        </div>
+      } @else {
+        <div class="table-container">
+          <table mat-table [dataSource]="cuentasPorCobrar()" class="custom-table">
+            <ng-container matColumnDef="cliente">
+              <th mat-header-cell *matHeaderCellDef>Cliente</th>
+              <td mat-cell *matCellDef="let c"><strong>{{ c.clientName }}</strong></td>
+            </ng-container>
+            <ng-container matColumnDef="proyecto">
+              <th mat-header-cell *matHeaderCellDef>Proyecto / Orden de Cobro</th>
+              <td mat-cell *matCellDef="let c">
+                <span class="project-title">{{ c.projectTitle }}</span>
+                @if (c.ordenCobroTipo) {
+                  <div class="orden-cobro-sub">{{ c.ordenCobroTipo }}</div>
+                }
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="total">
+              <th mat-header-cell *matHeaderCellDef>Inversión Total</th>
+              <td mat-cell *matCellDef="let c">{{ c.totalAmount | currency: c.currency : 'symbol' : '1.0-0' }} {{ c.currency }}</td>
+            </ng-container>
+            <ng-container matColumnDef="cobrado">
+              <th mat-header-cell *matHeaderCellDef>Cobrado</th>
+              <td mat-cell *matCellDef="let c">
+                <div class="cobrado-cell">
+                  <span class="cobrado-val">{{ c.totalCobrado | currency: c.currency : 'symbol' : '1.0-0' }}</span>
+                  <div class="progress-bar-wrap">
+                    <div class="progress-bar-fill" [style.width.%]="c.porcentajeCobrado"></div>
+                  </div>
+                  <small class="pct-text">{{ c.porcentajeCobrado }}%</small>
+                </div>
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="saldo">
+              <th mat-header-cell *matHeaderCellDef>Saldo Pendiente</th>
+              <td mat-cell *matCellDef="let c">
+                <strong class="saldo-alert">{{ c.saldoPendiente | currency: c.currency : 'symbol' : '1.0-0' }} {{ c.currency }}</strong>
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="acciones">
+              <th mat-header-cell *matHeaderCellDef class="text-right">Acción</th>
+              <td mat-cell *matCellDef="let c" class="text-right">
+                <button mat-flat-button color="primary" class="btn-action-cobrar" (click)="cobrarCuentaPendiente(c)">
+                  <mat-icon>add_card</mat-icon> Registrar Cobro
+                </button>
+              </td>
+            </ng-container>
+            <tr mat-header-row *matHeaderRowDef="columnasPendientes"></tr>
+            <tr mat-row *matRowDef="let row; columns: columnasPendientes;"></tr>
+          </table>
+        </div>
+      }
+    </div>
+
+    <div class="section-box">
+      <div class="section-header">
+        <div>
+          <h2>Libro Diario de Cobranzas y Recibos ({{ etiquetaMes(periodoContable()) }})</h2>
+          <p>Historial de ingresos cobrados en su fecha real con emisión de Recibo Oficial en PDF.</p>
+        </div>
+        <span class="badge-count">{{ balanceContable().cobrosDelPeriodo.length }} recibos</span>
+      </div>
+
+      @if (balanceContable().cobrosDelPeriodo.length === 0) {
+        <div class="empty-box"><mat-icon>receipt</mat-icon><span>No hay cobros registrados en el período seleccionado.</span></div>
+      } @else {
+        <div class="table-container">
+          <table mat-table [dataSource]="balanceContable().cobrosDelPeriodo" class="custom-table">
+            <ng-container matColumnDef="fecha">
+              <th mat-header-cell *matHeaderCellDef>Fecha Cobro</th>
+              <td mat-cell *matCellDef="let p">{{ (p.fechaCobro || p.createdAt) | date: 'dd/MM/yyyy' }}</td>
+            </ng-container>
+            <ng-container matColumnDef="recibo">
+              <th mat-header-cell *matHeaderCellDef>N° Recibo</th>
+              <td mat-cell *matCellDef="let p"><code class="recibo-code">{{ p.receiptNumber || 'S/N' }}</code></td>
+            </ng-container>
+            <ng-container matColumnDef="cliente">
+              <th mat-header-cell *matHeaderCellDef>Cliente</th>
+              <td mat-cell *matCellDef="let p">{{ getNombreClienteDePago(p) }}</td>
+            </ng-container>
+            <ng-container matColumnDef="concepto">
+              <th mat-header-cell *matHeaderCellDef>Concepto</th>
+              <td mat-cell *matCellDef="let p"><span class="badge-concepto" [class]="'concepto-' + p.concept">{{ p.concept | uppercase }}</span></td>
+            </ng-container>
+            <ng-container matColumnDef="metodo">
+              <th mat-header-cell *matHeaderCellDef>Medio</th>
+              <td mat-cell *matCellDef="let p"><span class="badge-metodo">{{ p.paymentMethod | uppercase }}</span></td>
+            </ng-container>
+            <ng-container matColumnDef="monto">
+              <th mat-header-cell *matHeaderCellDef>Monto</th>
+              <td mat-cell *matCellDef="let p">
+                <strong class="monto-val">{{ p.amount | currency: p.currency : 'symbol' : '1.0-0' }} {{ p.currency }}</strong>
+                @if (p.contractCurrency && p.contractCurrency !== p.currency && p.exchangeRate > 1) {
+                  <div style="font-size: 0.72rem; color: #38bdf8;">
+                    Equiv. {{ p.montoEquivalenteContrato | currency: p.contractCurrency : 'symbol' : '1.0-2' }} {{ p.contractCurrency }} (TC {{ p.exchangeRate | number:'1.0-0' }})
+                  </div>
+                }
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="acciones">
+              <th mat-header-cell *matHeaderCellDef class="text-right">Recibo</th>
+              <td mat-cell *matCellDef="let p" class="text-right">
+                <button mat-stroked-button color="primary" class="btn-sm" (click)="descargarRecibo(p)">
+                  <mat-icon>picture_as_pdf</mat-icon> PDF
+                </button>
+                <button mat-icon-button color="warn" (click)="eliminarCobro(p)" matTooltip="Anular recibo">
+                  <mat-icon>delete_outline</mat-icon>
+                </button>
+              </td>
+            </ng-container>
+            <tr mat-header-row *matHeaderRowDef="columnasPagos"></tr>
+            <tr mat-row *matRowDef="let row; columns: columnasPagos;"></tr>
+          </table>
+        </div>
+      }
+    </div>
+  </div>
+</ng-template>
+
+<!-- ══════════════════════════════════════════════════════════════════ -->
+<!-- ÁREA 2: PAGOS, GASTOS Y COMPRAS (ADM_PAG)                          -->
+<!-- ══════════════════════════════════════════════════════════════════ -->
+<ng-template #vistaGastos>
+  <div class="tab-content">
+    <!-- Bandeja de órdenes liquidadas por RRHH esperando acreditación -->
+    @if (ordenesPendientesTesoreria().length > 0) {
+      <div class="section-box pending-orders-box">
+        <div class="section-header">
+          <div>
+            <h2>Órdenes Pendientes de Pago (Liquidaciones RRHH / Retiros)</h2>
+            <p>Liquidaciones aprobadas por RRHH esperando transferencia real y carga de comprobante desde Tesorería.</p>
+          </div>
+          <span class="badge-count">{{ ordenesPendientesTesoreria().length }} por abonar</span>
+        </div>
+
+        <div class="pending-orders-list">
+          @for (ord of ordenesPendientesTesoreria(); track ord.id) {
+            <div class="pending-order-row">
+              <div class="po-info">
+                <span class="po-tag" [class.retiro]="ord.tipoDestino === 'retiro_capital'">
+                  {{ etiquetaDestino(ord.tipoDestino) }} · {{ ord.periodoMes || (ord.fecha | slice: 0 : 7) }}
+                </span>
+                <strong>{{ ord.concepto }} {{ ord.beneficiario ? '— ' + ord.beneficiario : '' }}</strong>
+                <small>{{ ord.monto | currency: ord.currency : 'symbol' : '1.0-0' }} {{ ord.currency }} · Emitida el {{ ord.fecha }}</small>
+              </div>
+              <div class="po-pay-controls">
+                <select class="po-select" [(ngModel)]="metodosPagoOrden[ord.id!]">
+                  <option value="transferencia">Transferencia</option>
+                  <option value="efectivo">Efectivo</option>
+                  <option value="usdt">USDT</option>
+                  <option value="mercadopago">Mercado Pago</option>
+                </select>
+                <input
+                  class="po-input"
+                  [(ngModel)]="comprobantesOrden[ord.id!]"
+                  placeholder="N° Comprobante / TX"
+                />
+                <button mat-flat-button color="primary" (click)="acreditarOrdenLiquidacion(ord)">
+                  <mat-icon>check_circle</mat-icon> Acreditar Pago
+                </button>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+    }
+
+    <div class="kpis-grid">
+      <mat-card class="kpi-card gasto-opex">
+        <div class="kpi-icon-wrap"><mat-icon>trending_down</mat-icon></div>
+        <div class="kpi-info">
+          <span class="kpi-label">OPEX Pagado USD</span>
+          <strong class="kpi-amount">{{ totalGastosUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
+          <small class="kpi-desc">Hosting, licencias, servicios</small>
+        </div>
+      </mat-card>
+      <mat-card class="kpi-card gasto-capex">
+        <div class="kpi-icon-wrap"><mat-icon>devices</mat-icon></div>
+        <div class="kpi-info">
+          <span class="kpi-label">Compras CAPEX USD</span>
+          <strong class="kpi-amount">{{ totalInversionUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
+          <small class="kpi-desc">Equipamiento y activos</small>
+        </div>
+      </mat-card>
+      <mat-card class="kpi-card gasto-total-usd">
+        <div class="kpi-icon-wrap"><mat-icon>badge</mat-icon></div>
+        <div class="kpi-info">
+          <span class="kpi-label">Sueldos y Retiros USD</span>
+          <strong class="kpi-amount">{{ totalSueldosYRetirosUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
+          <small class="kpi-desc">Órdenes abonadas en Tesorería</small>
+        </div>
+      </mat-card>
+      <mat-card class="kpi-card gasto-total-ars">
+        <div class="kpi-icon-wrap"><mat-icon>currency_exchange</mat-icon></div>
+        <div class="kpi-info">
+          <span class="kpi-label">Egresos Totales ARS</span>
+          <strong class="kpi-amount">{{ totalEgresosARS() | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</strong>
+          <small class="kpi-desc">Pagos efectivamente realizados</small>
+        </div>
+      </mat-card>
+    </div>
+
+    <div class="section-box">
+      <div class="section-header">
+        <div>
+          <h2>Libro de Pagos, Gastos y Compras Ejecutadas</h2>
+          <p>Registro operativo de salidas de caja pagadas por Tesorería.</p>
+        </div>
+        <div class="section-header-actions">
+          <div class="filter-pills">
+            <button mat-button [class.active-pill]="filtroTipoGasto() === 'todos'" (click)="setFiltroTipoGasto('todos')">Todos</button>
+            <button mat-button [class.active-pill]="filtroTipoGasto() === 'gasto_operativo'" (click)="setFiltroTipoGasto('gasto_operativo')">OPEX</button>
+            <button mat-button [class.active-pill]="filtroTipoGasto() === 'sueldo_honorario'" (click)="setFiltroTipoGasto('sueldo_honorario')">Sueldos</button>
+            <button mat-button [class.active-pill]="filtroTipoGasto() === 'inversion'" (click)="setFiltroTipoGasto('inversion')">CAPEX</button>
+            <button mat-button [class.active-pill]="filtroTipoGasto() === 'retiro_capital'" (click)="setFiltroTipoGasto('retiro_capital')">Retiros</button>
+          </div>
+          <button mat-flat-button color="warn" (click)="abrirRegistrarGasto('gasto_operativo')">
+            <mat-icon>add</mat-icon> + Registrar Egreso
+          </button>
+        </div>
+      </div>
+
+      @if (gastosFiltrados().length === 0) {
+        <div class="empty-box"><mat-icon>account_balance_wallet</mat-icon><span>No hay egresos abonados bajo este filtro.</span></div>
+      } @else {
+        <div class="table-container">
+          <table mat-table [dataSource]="gastosFiltrados()" class="custom-table">
+            <ng-container matColumnDef="fecha">
+              <th mat-header-cell *matHeaderCellDef>Fecha</th>
+              <td mat-cell *matCellDef="let g">{{ (g.fechaPago || g.fecha) | date: 'dd/MM/yyyy' }}</td>
+            </ng-container>
+            <ng-container matColumnDef="concepto">
+              <th mat-header-cell *matHeaderCellDef>Concepto / Beneficiario</th>
+              <td mat-cell *matCellDef="let g">
+                <div class="gasto-concepto-cell">
+                  <strong>{{ g.concepto }}</strong>
+                  @if (g.beneficiario) { <span class="proveedor-sub">{{ g.beneficiario }}</span> }
+                </div>
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="categoria">
+              <th mat-header-cell *matHeaderCellDef>Categoría</th>
+              <td mat-cell *matCellDef="let g">
+                @let cat = getCategoriaInfo(g.categoria);
+                <span class="badge-categoria" [style.color]="cat.color" [style.borderColor]="cat.color + '40'">
+                  <mat-icon class="cat-icon">{{ cat.icon }}</mat-icon> {{ cat.label }}
+                </span>
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="tipoDestino">
+              <th mat-header-cell *matHeaderCellDef>Destino</th>
+              <td mat-cell *matCellDef="let g">
+                <span class="badge-destino" [class.capex]="g.tipoDestino === 'inversion'" [class.retiro]="g.tipoDestino === 'retiro_capital'">
+                  {{ etiquetaDestino(g.tipoDestino) }}
+                </span>
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="estadoPago">
+              <th mat-header-cell *matHeaderCellDef>Medio / Origen</th>
+              <td mat-cell *matCellDef="let g"><span class="badge-metodo">{{ g.metodoPago | uppercase }}</span></td>
+            </ng-container>
+            <ng-container matColumnDef="comprobanteRef">
+              <th mat-header-cell *matHeaderCellDef>Comprobante</th>
+              <td mat-cell *matCellDef="let g">
+                @if (g.comprobanteRef) { <code class="recibo-code">{{ g.comprobanteRef }}</code> }
+                @else { <span class="text-muted">S/N</span> }
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="monto">
+              <th mat-header-cell *matHeaderCellDef>Monto</th>
+              <td mat-cell *matCellDef="let g">
+                <strong class="monto-val egreso-val">-{{ g.monto | currency: g.currency : 'symbol' : '1.0-0' }} {{ g.currency }}</strong>
+              </td>
+            </ng-container>
+            <ng-container matColumnDef="acciones">
+              <th mat-header-cell *matHeaderCellDef class="text-right">Acción</th>
+              <td mat-cell *matCellDef="let g" class="text-right">
+                <button mat-icon-button color="warn" (click)="eliminarGasto(g)" matTooltip="Eliminar egreso">
+                  <mat-icon>delete_outline</mat-icon>
+                </button>
+              </td>
+            </ng-container>
+            <tr mat-header-row *matHeaderRowDef="columnasGastos"></tr>
+            <tr mat-row *matRowDef="let row; columns: columnasGastos;"></tr>
+          </table>
+        </div>
+      }
+    </div>
+  </div>
+</ng-template>
+
+<!-- ══════════════════════════════════════════════════════════════════ -->
+<!-- ÁREA 3: CONTABILIDAD INTEGRAL Y BALANCES MENSUALES (ADM_CON)       -->
+<!-- ══════════════════════════════════════════════════════════════════ -->
+<ng-template #vistaContabilidad>
+  @let bal = balanceContable();
+  @let glob = bal.cajaGlobalActual;
+  @let res = bal.resumenPeriodo;
+  <div class="tab-content">
+    <!-- BLOQUE 1: FOTO GLOBAL DE CAJA HOY SEPARADA EN PESOS (ARS) Y DÓLARES (USD) -->
+    <div class="section-box" style="margin-bottom: 18px;">
+      <div class="section-header" style="margin-bottom: 12px;">
+        <div>
+          <h2>Foto Global Hoy: Cajas Separadas (ARS y USD), Por Cobrar y Compromisos</h2>
+          <p>Cada moneda mantiene su billetera física real sin mezclar pesos con dólares.</p>
+        </div>
+      </div>
+      <div class="balance-summary-grid" style="margin-bottom: 0;">
+        <mat-card class="balance-card caja">
+          <div class="b-header"><span class="b-label">Caja Real en Pesos (ARS)</span><mat-icon class="b-icon">account_balance_wallet</mat-icon></div>
+          <strong class="b-amount">{{ glob.cajaCierreARS | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</strong>
+          <small class="b-sub">Ingresos: {{ glob.ingresosARS | number:'1.0-0' }} − Egresos/Retiros: {{ (glob.opexARS + glob.sueldosARS + glob.capexARS + glob.retirosCapitalARS) | number:'1.0-0' }}</small>
+        </mat-card>
+
+        <mat-card class="balance-card caja">
+          <div class="b-header"><span class="b-label">Caja Real en Dólares (USD)</span><mat-icon class="b-icon">account_balance</mat-icon></div>
+          <strong class="b-amount">{{ glob.cajaCierreUSD | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
+          <small class="b-sub">Ingresos: {{ glob.ingresosUSD | number:'1.0-0' }} − Egresos/Retiros: {{ (glob.opexUSD + glob.sueldosUSD + glob.capexUSD + glob.retirosCapitalUSD) | number:'1.0-0' }}</small>
+        </mat-card>
+
+        <mat-card class="balance-card ingreso">
+          <div class="b-header"><span class="b-label">Falta Cobrar (En Calle)</span><mat-icon class="b-icon">pending_actions</mat-icon></div>
+          <strong class="b-amount">{{ saldoPendienteARS() | currency: 'ARS' : 'symbol' : '1.0-0' }} · US$ {{ saldoPendienteUSD() | number:'1.0-0' }}</strong>
+          <small class="b-sub">Señas: US$ {{ porCobrarSenasUSD() | number:'1.0-0' }} / ARS {{ porCobrarSenasARS() | number:'1.0-0' }} · Saldos: US$ {{ porCobrarSaldosUSD() | number:'1.0-0' }} / ARS {{ porCobrarSaldosARS() | number:'1.0-0' }}</small>
+        </mat-card>
+
+        <mat-card class="balance-card opex">
+          <div class="b-header"><span class="b-label">Por Pagar (Órdenes RRHH)</span><mat-icon class="b-icon">schedule_send</mat-icon></div>
+          <strong class="b-amount">{{ bal.compromisosTotalesPendientesARS | currency: 'ARS' : 'symbol' : '1.0-0' }} · US$ {{ bal.compromisosTotalesPendientesUSD | number:'1.0-0' }}</strong>
+          <small class="b-sub">Proyectado: ARS {{ cajaProyectadaARS() | number:'1.0-0' }} · US$ {{ cajaProyectadaUSD() | number:'1.0-0' }}</small>
+        </mat-card>
+      </div>
+    </div>
+
+    <!-- Selector de Período Contable -->
+    <div class="period-bar">
+      <div class="period-info">
+        <mat-icon>calendar_month</mat-icon>
+        <div>
+          <strong>Período Analizado: {{ etiquetaMes(bal.periodoSeleccionado) }}</strong>
+          <small>Muestra qué vendiste/cobraste en la fecha real del mes, cuánto se gastó/retiró y el cierre.</small>
+        </div>
+      </div>
+
+      <mat-form-field appearance="outline" class="period-select" subscriptSizing="dynamic">
+        <mat-label>Período / Mes</mat-label>
+        <mat-select [value]="periodoContable()" (selectionChange)="periodoContable.set($event.value)">
+          <mat-option value="todos">Todos los Meses (Acumulado Total)</mat-option>
+          @for (per of bal.periodosDisponibles; track per) {
+            <mat-option [value]="per">{{ etiquetaMes(per) }} ({{ per }})</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+
+    <!-- Tarjetas de P&L del Período -->
+    <div class="balance-summary-grid">
+      <mat-card class="balance-card ingreso">
+        <div class="b-header"><span class="b-label">Ingresos Cobrados</span><mat-icon class="b-icon">trending_up</mat-icon></div>
+        <strong class="b-amount">{{ res.ingresosUSD | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
+        <small class="b-sub">+ {{ res.ingresosARS | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS</small>
+      </mat-card>
+
+      <mat-card class="balance-card opex">
+        <div class="b-header"><span class="b-label">OPEX + Sueldos Pagados</span><mat-icon class="b-icon">trending_down</mat-icon></div>
+        <strong class="b-amount">{{ (res.opexUSD + res.sueldosUSD) | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
+        <small class="b-sub">+ {{ (res.opexARS + res.sueldosARS) | currency: 'ARS' : 'symbol' : '1.0-0' }} ARS (Sueldos: USD {{ res.sueldosUSD }} / ARS {{ res.sueldosARS }})</small>
+      </mat-card>
+
+      <mat-card class="balance-card operativa">
+        <div class="b-header"><span class="b-label">Ganancia Operativa Neta</span><mat-icon class="b-icon">equalizer</mat-icon></div>
+        <strong class="b-amount">{{ res.gananciaOperativaUSD | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
+        <small class="b-sub">ARS {{ res.gananciaOperativaARS | currency: 'ARS' : 'symbol' : '1.0-0' }} · Margen {{ res.margenOperativoPercent }}%</small>
+      </mat-card>
+
+      <mat-card class="balance-card caja">
+        <div class="b-header"><span class="b-label">Caja Líquida al Cierre</span><mat-icon class="b-icon">savings</mat-icon></div>
+        <strong class="b-amount">{{ res.cajaCierreUSD | currency: 'USD' : 'symbol' : '1.0-0' }} USD</strong>
+        <small class="b-sub">
+          Saldo anterior: USD {{ res.cajaInicialUSD | number:'1.0-0' }} · Retiros: USD {{ res.retirosCapitalUSD | number:'1.0-0' }} · Caja ARS {{ res.cajaCierreARS | currency: 'ARS' : 'symbol' : '1.0-0' }}
+        </small>
+      </mat-card>
+    </div>
+
+    @if (bal.compromisosPendientesUSD > 0 || bal.compromisosPendientesARS > 0) {
+      <div class="advice-card" style="margin-top: 0; margin-bottom: 18px;">
+        <mat-icon class="advice-icon">pending_actions</mat-icon>
+        <div class="advice-text">
+          <strong>Órdenes Liquidadas por RRHH Pendientes de Pago en Tesorería ({{ bal.ordenesPendientes.length }}):</strong>
+          <p>
+            Compromisos aprobados aún sin transferir: <em>USD {{ bal.compromisosPendientesUSD | currency: 'USD' : 'symbol' : '1.0-0' }}</em> y <em>ARS {{ bal.compromisosPendientesARS | currency: 'ARS' : 'symbol' : '1.0-0' }}</em>. No descuentan de Caja hasta que Pagos acredite la transferencia.
+          </p>
+        </div>
+      </div>
+    }
+
+    <!-- Tabla Comparativa Mes a Mes -->
+    <div class="section-box">
+      <div class="section-header">
+        <div>
+          <h2>Evolución y Balance Mes a Mes</h2>
+          <p>Hacé clic en cualquier mes para inspeccionar su Estado de Resultados y Libro Mayor completo.</p>
+        </div>
+        @if (periodoContable() !== 'todos') {
+          <button mat-stroked-button color="primary" (click)="periodoContable.set('todos')">Ver Acumulado Total</button>
+        }
+      </div>
+
+      <div class="pnl-table-wrap">
+        <table class="pnl-table">
+          <thead>
+            <tr>
+              <th>Mes</th>
+              <th class="text-right">Saldo Inicial</th>
+              <th class="text-right">Ingresos</th>
+              <th class="text-right">OPEX + Sueldos</th>
+              <th class="text-right">Ganancia Op.</th>
+              <th class="text-right">CAPEX</th>
+              <th class="text-right">Retiros Capital</th>
+              <th class="text-right">Variación Mes</th>
+              <th class="text-right">Caja al Cierre</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (mes of bal.evolucionMensual; track mes.periodo) {
+              <tr
+                class="month-row"
+                [class.selected-month]="periodoContable() === mes.periodo"
+                (click)="periodoContable.set(mes.periodo)"
+              >
+                <td><strong>{{ mes.etiqueta }}</strong> <small class="text-muted">({{ mes.periodo }})</small></td>
+                <td class="text-right">USD {{ mes.cajaInicialUSD | number:'1.0-0' }} / ARS {{ mes.cajaInicialARS | number:'1.0-0' }}</td>
+                <td class="text-right text-green">USD {{ mes.ingresosUSD | number:'1.0-0' }} / ARS {{ mes.ingresosARS | number:'1.0-0' }}</td>
+                <td class="text-right text-red">USD {{ (mes.opexUSD + mes.sueldosUSD) | number:'1.0-0' }} / ARS {{ (mes.opexARS + mes.sueldosARS) | number:'1.0-0' }}</td>
+                <td class="text-right"><strong>USD {{ mes.gananciaOperativaUSD | number:'1.0-0' }} / ARS {{ mes.gananciaOperativaARS | number:'1.0-0' }}</strong></td>
+                <td class="text-right text-purple">USD {{ mes.capexUSD | number:'1.0-0' }} / ARS {{ mes.capexARS | number:'1.0-0' }}</td>
+                <td class="text-right" style="color: #facc15;">USD {{ mes.retirosCapitalUSD | number:'1.0-0' }} / ARS {{ mes.retirosCapitalARS | number:'1.0-0' }}</td>
+                <td class="text-right">USD {{ mes.cajaNetaUSD | number:'1.0-0' }} / ARS {{ mes.cajaNetaARS | number:'1.0-0' }}</td>
+                <td class="text-right text-highlight"><strong>USD {{ mes.cajaCierreUSD | number:'1.0-0' }} / ARS {{ mes.cajaCierreARS | number:'1.0-0' }}</strong></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Ventas Cobradas en el Período (Discriminado Venta por Venta) -->
+    <div class="section-box">
+      <div class="section-header">
+        <div>
+          <h2>Ventas Cobradas en {{ etiquetaMes(bal.periodoSeleccionado) }} ({{ bal.cobrosDelPeriodo.length }})</h2>
+          <p>Detalle exacto de cada ingreso por venta en su fecha real de cobro.</p>
+        </div>
+      </div>
+
+      @if (bal.cobrosDelPeriodo.length === 0) {
+        <div class="empty-box"><mat-icon>receipt_long</mat-icon><span>No ingresaron cobros de ventas en este período.</span></div>
+      } @else {
+        <div class="pnl-table-wrap">
+          <table class="pnl-table">
+            <thead>
+              <tr>
+                <th>Fecha Cobro</th>
+                <th>Recibo</th>
+                <th>Cliente</th>
+                <th>Venta / Proyecto</th>
+                <th>Concepto</th>
+                <th>Medio</th>
+                <th class="text-right">Ingreso</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (cb of bal.cobrosDelPeriodo; track cb.id || $index) {
+                <tr>
+                  <td>{{ cb.fechaEfectiva | date: 'dd/MM/yyyy' }}</td>
+                  <td><code class="recibo-code">{{ cb.receiptNumber || 'S/N' }}</code></td>
+                  <td><strong>{{ getNombreClienteDePago(cb) }}</strong></td>
+                  <td>{{ getProyectoTituloDePago(cb) }}</td>
+                  <td><span class="badge-concepto" [class]="'concepto-' + cb.concept">{{ cb.concept | uppercase }}</span></td>
+                  <td><span class="badge-metodo">{{ cb.paymentMethod | uppercase }}</span></td>
+                  <td class="text-right text-green"><strong>+{{ cb.amount | currency: cb.currency : 'symbol' : '1.0-0' }} {{ cb.currency }}</strong></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+
+    <!-- Libro Mayor Unificado (Todos los Movimientos) -->
+    <div class="section-box">
+      <div class="section-header">
+        <div>
+          <h2>Libro Mayor Unificado ({{ libroMayor().length }} movimientos)</h2>
+          <p>Auditoría completa de entradas, gastos OPEX, sueldos liquidados, inversiones CAPEX y retiros de ganancias.</p>
+        </div>
+        <div class="filter-pills">
+          <button mat-button [class.active-pill]="filtroLibroMayor() === 'todos'" (click)="filtroLibroMayor.set('todos')">Todos</button>
+          <button mat-button [class.active-pill]="filtroLibroMayor() === 'ingresos'" (click)="filtroLibroMayor.set('ingresos')">Ingresos</button>
+          <button mat-button [class.active-pill]="filtroLibroMayor() === 'egresos'" (click)="filtroLibroMayor.set('egresos')">Egresos</button>
+          <button mat-button [class.active-pill]="filtroLibroMayor() === 'sueldos_retiros'" (click)="filtroLibroMayor.set('sueldos_retiros')">Sueldos & Retiros</button>
+        </div>
+      </div>
+
+      @if (libroMayor().length === 0) {
+        <div class="empty-box"><mat-icon>menu_book</mat-icon><span>Sin movimientos contables en el período elegido.</span></div>
+      } @else {
+        <div class="pnl-table-wrap">
+          <table class="pnl-table">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Tipo</th>
+                <th>Concepto</th>
+                <th>Origen</th>
+                <th>Estado</th>
+                <th class="text-right">Importe</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (m of libroMayor(); track $index) {
+                <tr>
+                  <td>{{ m.fecha | date: 'dd/MM/yyyy' }}</td>
+                  <td><span class="badge-destino">{{ m.tipo }}</span></td>
+                  <td>{{ m.concepto }}</td>
+                  <td><small>{{ m.origen }}</small></td>
+                  <td><small>{{ m.estado }}</small></td>
+                  <td class="text-right">
+                    <strong [class.text-green]="m.esIngreso" [class.text-red]="!m.esIngreso">
+                      {{ m.esIngreso ? '+' : '-' }}{{ m.monto | currency: m.currency : 'symbol' : '1.0-0' }} {{ m.currency }}
+                    </strong>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </div>
+  </div>
+</ng-template>

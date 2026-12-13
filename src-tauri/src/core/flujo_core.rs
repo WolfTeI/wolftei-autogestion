@@ -1,22 +1,15 @@
 use crate::core::comercial_core::generar_token_propuesta;
 use crate::core::fecha_util::{ahora_iso_utc, sumar_dias_iso_utc};
+use crate::core::str_trim;
 use serde_json::{json, Value};
 
 const PLAT_VALIDAS: &[&str] = &["Web", "Mobile", "Desktop", "Fullstack", "API / Backend"];
 
-fn str_campo(v: &Value, clave: &str) -> String {
-    v.get(clave)
-        .and_then(|x| x.as_str())
-        .map(str::trim)
-        .unwrap_or("")
-        .to_string()
-}
-
 /// Valida y prepara el informe de necesidades que Ventas envía a Análisis y Arquitectura.
 pub fn preparar_solicitud_estimacion(input: &Value, uid: &str, autor: &str) -> Result<Value, String> {
-    let client_name = str_campo(input, "clientName");
-    let titulo = str_campo(input, "tituloProyecto");
-    let problema_raiz = str_campo(input, "problemaRaiz");
+    let client_name = str_trim(input, "clientName");
+    let titulo = str_trim(input, "tituloProyecto");
+    let problema_raiz = str_trim(input, "problemaRaiz");
 
     if client_name.is_empty() || titulo.is_empty() {
         return Err("El nombre del cliente y el título del proyecto son obligatorios.".to_string());
@@ -27,27 +20,27 @@ pub fn preparar_solicitud_estimacion(input: &Value, uid: &str, autor: &str) -> R
         );
     }
 
-    let plat = str_campo(input, "plataforma");
-    let plataforma = if PLAT_VALIDAS.contains(&plat.as_str()) {
+    let plat = str_trim(input, "plataforma");
+    let plataforma = if PLAT_VALIDAS.contains(&plat) {
         plat
     } else {
-        "Fullstack".to_string()
+        "Fullstack"
     };
 
     let ahora = ahora_iso_utc();
     Ok(json!({
-        "clientId": str_campo(input, "clientId"),
+        "clientId": str_trim(input, "clientId"),
         "clientName": client_name,
-        "clientEmail": str_campo(input, "clientEmail"),
-        "clientPhone": str_campo(input, "clientPhone"),
+        "clientEmail": str_trim(input, "clientEmail"),
+        "clientPhone": str_trim(input, "clientPhone"),
         "tituloProyecto": titulo,
         "problemaRaiz": problema_raiz,
-        "objetivoNegocio": str_campo(input, "objetivoNegocio"),
-        "presupuestoCliente": str_campo(input, "presupuestoCliente"),
-        "plazoDeseado": str_campo(input, "plazoDeseado"),
+        "objetivoNegocio": str_trim(input, "objetivoNegocio"),
+        "presupuestoCliente": str_trim(input, "presupuestoCliente"),
+        "plazoDeseado": str_trim(input, "plazoDeseado"),
         "plataforma": plataforma,
         "serviciosTerceros": input.get("serviciosTerceros").cloned().unwrap_or_else(|| json!([])),
-        "notasVentas": str_campo(input, "notasVentas"),
+        "notasVentas": str_trim(input, "notasVentas"),
         "proyectoMadreId": input.get("proyectoMadreId").cloned().unwrap_or(Value::Null),
         "ticketSoporteOrigen": input.get("ticketSoporteOrigen").cloned().unwrap_or(Value::Null),
         "estado": "pendiente_arquitectura",
@@ -97,7 +90,7 @@ pub fn aplicar_cotizacion_arquitectura(
         .unwrap_or(0.0)
         .max(0.0);
 
-    let currency = match str_campo(cotizacion, "currency").as_str() {
+    let currency = match str_trim(cotizacion, "currency") {
         "ARS" => "ARS",
         _ => "USD",
     };
@@ -109,8 +102,8 @@ pub fn aplicar_cotizacion_arquitectura(
     let ahora = ahora_iso_utc();
     Ok(json!({
         "estado": "cotizado_arquitectura",
-        "stackRecomendado": str_campo(cotizacion, "stackRecomendado"),
-        "requerimientos": str_campo(cotizacion, "requerimientos"),
+        "stackRecomendado": str_trim(cotizacion, "stackRecomendado"),
+        "requerimientos": str_trim(cotizacion, "requerimientos"),
         "modulos": modulos,
         "horasTotales": horas_totales,
         "tarifaHoraBase": tarifa_hora,
@@ -120,7 +113,7 @@ pub fn aplicar_cotizacion_arquitectura(
         "subtotalDesarrollo": subtotal_desarrollo,
         "precioBaseSugerido": precio_base_sugerido,
         "costosTercerosDetalle": cotizacion.get("costosTercerosDetalle").cloned().unwrap_or_else(|| json!([])),
-        "observacionesArquitectura": str_campo(cotizacion, "observacionesArquitectura"),
+        "observacionesArquitectura": str_trim(cotizacion, "observacionesArquitectura"),
         "cotizadoPorUid": uid,
         "cotizadoPorNombre": autor,
         "fechaCotizacion": ahora,
@@ -137,8 +130,7 @@ pub fn construir_propuesta_desde_estimacion(
     valid_days: i64,
     warranty_days: i64,
 ) -> Result<(Value, String), String> {
-    let estado = str_campo(estimacion, "estado");
-    if estado != "cotizado_arquitectura" {
+    if str_trim(estimacion, "estado") != "cotizado_arquitectura" {
         return Err("Solo se puede generar presupuesto cuando Arquitectura ya cotizó el plan técnico.".to_string());
     }
 
@@ -176,20 +168,21 @@ pub fn construir_propuesta_desde_estimacion(
         })
         .unwrap_or_default();
 
+    let objetivo = str_trim(estimacion, "objetivoNegocio");
     let payload = json!({
         "token": token,
-        "clientId": str_campo(estimacion, "clientId"),
-        "title": str_campo(estimacion, "tituloProyecto"),
-        "clientPreviewName": str_campo(estimacion, "clientName"),
-        "clientPreviewEmail": str_campo(estimacion, "clientEmail"),
-        "objective": if str_campo(estimacion, "objetivoNegocio").is_empty() {
-            str_campo(estimacion, "problemaRaiz")
+        "clientId": str_trim(estimacion, "clientId"),
+        "title": str_trim(estimacion, "tituloProyecto"),
+        "clientPreviewName": str_trim(estimacion, "clientName"),
+        "clientPreviewEmail": str_trim(estimacion, "clientEmail"),
+        "objective": if objetivo.is_empty() {
+            str_trim(estimacion, "problemaRaiz")
         } else {
-            str_campo(estimacion, "objetivoNegocio")
+            objetivo
         },
         "modules": modulos_propuesta,
-        "techStack": str_campo(estimacion, "stackRecomendado"),
-        "platform": str_campo(estimacion, "plataforma"),
+        "techStack": str_trim(estimacion, "stackRecomendado"),
+        "platform": str_trim(estimacion, "plataforma"),
         "persistence": "Cloud Firestore + Backend Rust Tauri",
         "phases": [
             { "label": "Arquitectura e Infraestructura", "weeks": "1 semana" },
@@ -197,7 +190,7 @@ pub fn construir_propuesta_desde_estimacion(
             { "label": "Demo con Cliente y Entrega", "weeks": "1 semana" }
         ],
         "totalAmount": total_final,
-        "currency": if str_campo(estimacion, "currency") == "ARS" { "ARS" } else { "USD" },
+        "currency": if str_trim(estimacion, "currency") == "ARS" { "ARS" } else { "USD" },
         "discountPercent": descuento_percent,
         "discountReason": motivo_descuento.trim(),
         "paymentTerms": if payment_terms.trim().is_empty() {
@@ -210,10 +203,10 @@ pub fn construir_propuesta_desde_estimacion(
         "notes": format!(
             "Plan técnico de Arquitectura ({} hs): {}. {}",
             estimacion.get("horasTotales").and_then(|v| v.as_f64()).unwrap_or(0.0),
-            str_campo(estimacion, "observacionesArquitectura"),
+            str_trim(estimacion, "observacionesArquitectura"),
             motivo_descuento.trim()
         ).trim().to_string(),
-        "estimacionId": str_campo(estimacion, "id"),
+        "estimacionId": str_trim(estimacion, "id"),
         "proyectoMadreId": estimacion.get("proyectoMadreId").cloned().unwrap_or(Value::Null),
         "costosTercerosExcluidos": estimacion.get("serviciosTerceros").cloned().unwrap_or_else(|| json!([])),
         "status": "enviado",

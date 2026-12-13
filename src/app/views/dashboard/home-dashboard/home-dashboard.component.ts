@@ -1,4 +1,5 @@
-import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule, CurrencyPipe } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -6,7 +7,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { combineLatest, of, Subscription } from 'rxjs';
+import { of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
 import { ContactoService } from '../../../service/contacto.service';
@@ -42,7 +43,7 @@ import {
   templateUrl: './home-dashboard.component.html',
   styleUrl: './home-dashboard.component.scss',
 })
-export class HomeDashboardComponent implements OnInit, OnDestroy {
+export class HomeDashboardComponent {
   private contactoService = inject(ContactoService);
   private clientesService = inject(ClientesService);
   private proyectosService = inject(ProyectosService);
@@ -52,16 +53,29 @@ export class HomeDashboardComponent implements OnInit, OnDestroy {
   private flujoService = inject(FlujoService);
   private snackBar = inject(MatSnackBar);
 
-  private sub?: Subscription;
-
-  cargando = signal<boolean>(true);
-  propuestas = signal<Propuesta[]>([]);
-  proyectos = signal<Proyecto[]>([]);
-  clientes = signal<Cliente[]>([]);
-  pagos = signal<Pago[]>([]);
-  gastos = signal<Gasto[]>([]);
-  estimaciones = signal<SolicitudEstimacion[]>([]);
-  mensajes = signal<unknown[]>([]);
+  cargando = signal<boolean>(false);
+  propuestas = toSignal(this.propuestasService.listenPropuestas().pipe(catchError(() => of([] as Propuesta[]))), {
+    initialValue: [] as Propuesta[],
+  });
+  proyectos = toSignal(this.proyectosService.listenProyectos().pipe(catchError(() => of([] as Proyecto[]))), {
+    initialValue: [] as Proyecto[],
+  });
+  clientes = toSignal(this.clientesService.listenClientes().pipe(catchError(() => of([] as Cliente[]))), {
+    initialValue: [] as Cliente[],
+  });
+  pagos = toSignal(this.pagosService.listenPagos().pipe(catchError(() => of([] as Pago[]))), {
+    initialValue: [] as Pago[],
+  });
+  gastos = toSignal(this.gastosService.listenGastos().pipe(catchError(() => of([] as Gasto[]))), {
+    initialValue: [] as Gasto[],
+  });
+  estimaciones = toSignal(
+    this.flujoService.listenEstimaciones().pipe(catchError(() => of([] as SolicitudEstimacion[]))),
+    { initialValue: [] as SolicitudEstimacion[] }
+  );
+  mensajes = toSignal(this.contactoService.listenMessages().pipe(catchError(() => of([] as unknown[]))), {
+    initialValue: [] as unknown[],
+  });
 
   readonly pulso = computed<PulsoEjecutivo>(() =>
     calcularPulsoEjecutivo({
@@ -73,31 +87,6 @@ export class HomeDashboardComponent implements OnInit, OnDestroy {
       mensajes: this.mensajes(),
     })
   );
-
-  ngOnInit(): void {
-    this.sub = combineLatest({
-      mensajes: this.contactoService.listenMessages().pipe(catchError(() => of([]))),
-      clientes: this.clientesService.listenClientes().pipe(catchError(() => of([]))),
-      proyectos: this.proyectosService.listenProyectos().pipe(catchError(() => of([]))),
-      propuestas: this.propuestasService.listenPropuestas().pipe(catchError(() => of([]))),
-      pagos: this.pagosService.listenPagos().pipe(catchError(() => of([]))),
-      gastos: this.gastosService.listenGastos().pipe(catchError(() => of([]))),
-      estimaciones: this.flujoService.listenEstimaciones().pipe(catchError(() => of([]))),
-    }).subscribe((data) => {
-      this.cargando.set(false);
-      this.clientes.set(data.clientes);
-      this.proyectos.set(data.proyectos);
-      this.propuestas.set(data.propuestas);
-      this.pagos.set(data.pagos);
-      this.gastos.set(data.gastos);
-      this.estimaciones.set(data.estimaciones);
-      this.mensajes.set(data.mensajes);
-    });
-  }
-
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
-  }
 
   /** Exporta la cartera de propuestas y montos en formato CSV compatible con Excel. */
   exportarCSV(): void {

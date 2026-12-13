@@ -6,7 +6,8 @@ use crate::core::proyectos_core::{
     construir_reviews_vitrina, esta_vencido_para_archivar, generar_token_encuesta,
 };
 use crate::database::firestore_rest::{
-    actualizar_campos, guardar_documento_id, listar_coleccion, obtener_documento,
+    actualizar_campos, consultar_igualdad, guardar_documento_id, listar_coleccion,
+    obtener_documento,
 };
 use crate::models::proyectos::Proyecto;
 use serde_json::{json, Value};
@@ -14,9 +15,10 @@ use tauri::{AppHandle, Emitter, State};
 
 /// Sincroniza en Firestore (`/showcase/home`) únicamente reseñas aprobadas sin PII (OWASP A01).
 pub async fn sincronizar_vitrina_interna(project_id: &str, id_token: &str) -> Result<(), String> {
-    let raw_list = listar_coleccion(project_id, id_token, "projects").await?;
-    let proyectos: Vec<Proyecto> = raw_list
+    let proyectos: Vec<Proyecto> = listar_coleccion(project_id, id_token, "projects")
+        .await?
         .into_iter()
+        .filter(|v| v.pointer("/projectReview/published").and_then(|b| b.as_bool()) == Some(true))
         .filter_map(|v| serde_json::from_value(v).ok())
         .collect();
 
@@ -146,7 +148,15 @@ pub async fn verificar_y_archivar_entregados_backend(
     state: State<'_, BackendState>,
 ) -> Result<u32, String> {
     let ctx = state.requerir_sesion()?;
-    let raw_list = listar_coleccion(&ctx.project_id, &ctx.id_token, "projects").await?;
+    // Consulta filtrada para procesar solo proyectos en estado `entregado`.
+    let raw_list = consultar_igualdad(
+        &ctx.project_id,
+        &ctx.id_token,
+        "projects",
+        "status",
+        "entregado",
+    )
+    .await?;
     let mut archivados = 0u32;
 
     for val in raw_list {

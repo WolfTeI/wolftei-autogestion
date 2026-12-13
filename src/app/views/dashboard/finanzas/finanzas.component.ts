@@ -1,5 +1,7 @@
-import { Component, inject, Input, OnInit, OnDestroy, signal, computed, ChangeDetectorRef } from '@angular/core';
+import { Component, computed, inject, Input, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule, CurrencyPipe, DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatButtonModule } from '@angular/material/button';
@@ -7,23 +9,36 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTableModule } from '@angular/material/table';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
-import { combineLatest, of, Subscription } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatSelectModule } from '@angular/material/select';
+import { of } from 'rxjs';
+import { catchError, tap } from 'rxjs/operators';
 
 import { PagosService, Pago } from '../../../service/pagos.service';
-import { GastosService, Gasto } from '../../../service/gastos.service';
+import { GastosService, Gasto, TipoDestinoGasto } from '../../../service/gastos.service';
 import { PropuestasService, Propuesta } from '../../../service/propuestas.service';
 import { ProyectosService, Proyecto } from '../../../service/proyectos.service';
 import { ClientesService, Cliente } from '../../../service/clientes.service';
 import { FiscalService, FiscalSettings, FISCAL_DEFAULTS } from '../../../service/fiscal.service';
 import { generateReceiptPDF, ReceiptData } from '../../../utils/receipt-pdf-generator';
-import { RegistrarPagoDialogComponent, RegistrarPagoDialogData } from '../propuestas/detalle-propuesta/registrar-pago-dialog/registrar-pago-dialog.component';
+import {
+  calcularBalanceContable,
+  convertirAMonedaContrato,
+  BalanceContableConsolidado,
+  extraerPeriodoMes,
+  formatearEtiquetaMes,
+} from '../../../core/finanzas/balance-mensual.util';
+import {
+  RegistrarPagoDialogComponent,
+  RegistrarPagoDialogData,
+} from '../propuestas/detalle-propuesta/registrar-pago-dialog/registrar-pago-dialog.component';
 import { RegistrarGastoDialogComponent } from './registrar-gasto-dialog/registrar-gasto-dialog.component';
 import { ConfiguracionFiscalDialogComponent } from './configuracion-fiscal-dialog/configuracion-fiscal-dialog.component';
+
+export type ModoVistaFinanzas = 'completo' | 'cobranzas' | 'gastos' | 'contabilidad';
 
 export interface CuentaPorCobrar {
   propuestaId: string;
@@ -41,18 +56,25 @@ export interface CuentaPorCobrar {
   estado: string;
 }
 
-export interface ResenaCliente {
-  proyectoId: string;
-  proyectoTitle: string;
-  clientId?: string;
-  clientName: string;
-  stars: number;
-  comment: string;
+export interface MovimientoContableRow {
   fecha: string;
-  publicada: boolean;
-  token?: string | null;
+  periodo: string;
+  tipo: 'Ingreso' | 'OPEX' | 'Sueldo / Honorario' | 'CAPEX' | 'Retiro Capital';
+  esIngreso: boolean;
+  concepto: string;
+  origen: string;
+  estado: string;
+  metodoPago: string;
+  currency: string;
+  monto: number;
 }
 
+/**
+ * Estación financiera segmentada por responsabilidad:
+ * - `cobranzas` (`ADM_FAC`): Cuentas por cobrar y recibos de ingresos.
+ * - `gastos` (`ADM_PAG`): Órdenes pendientes de RRHH Liquidaciones, gastos OPEX y compras CAPEX.
+ * - `contabilidad` (`ADM_CON`): Visión total de movimientos, balances por mes, retiros de capital y ARCA.
+ */
 @Component({
   selector: 'app-finanzas',
   standalone: true,
@@ -60,6 +82,7 @@ export interface ResenaCliente {
     CommonModule,
     CurrencyPipe,
     DatePipe,
+    FormsModule,
     MatCardModule,
     MatTabsModule,
     MatButtonModule,
@@ -67,16 +90,19 @@ export interface ResenaCliente {
     MatTableModule,
     MatChipsModule,
     MatTooltipModule,
-    MatSlideToggleModule,
     MatProgressSpinnerModule,
     MatSnackBarModule,
     MatDialogModule,
+    MatFormFieldModule,
+    MatSelectModule,
   ],
   templateUrl: './finanzas.component.html',
   styleUrl: './finanzas.component.scss',
 })
-export class FinanzasComponent implements OnInit, OnDestroy {
+export class FinanzasComponent {
   @Input() tabInicial = 0;
+  @Input() modoVista: ModoVistaFinanzas = 'completo';
+
   private pagosService = inject(PagosService);
   private gastosService = inject(GastosService);
   private propuestasService = inject(PropuestasService);
@@ -85,213 +111,276 @@ export class FinanzasComponent implements OnInit, OnDestroy {
   private fiscalService = inject(FiscalService);
   private snackBar = inject(MatSnackBar);
   private dialog = inject(MatDialog);
-  private cdr = inject(ChangeDetectorRef);
-
-  private sub?: Subscription;
 
   cargando = signal<boolean>(true);
-  pagos = signal<Pago[]>([]);
-  gastos = signal<Gasto[]>([]);
-  propuestas = signal<Propuesta[]>([]);
-  proyectos = signal<Proyecto[]>([]);
-  clientes = signal<Cliente[]>([]);
-  fiscalSettings = signal<FiscalSettings>(FISCAL_DEFAULTS);
+  pagos = toSignal(
+    this.pagosService.listenPagos().pipe(
+      tap(() => this.cargando.set(false)),
+      catchError(() => {
+        this.cargando.set(false);
+        return of([] as Pago[]);
+      })
+    ),
+    { initialValue: [] as Pago[] }
+  );
+  gastos = toSignal(this.gastosService.listenGastos().pipe(catchError(() => of([] as Gasto[]))), {
+    initialValue: [] as Gasto[],
+  });
+  propuestas = toSignal(this.propuestasService.listenPropuestas().pipe(catchError(() => of([] as Propuesta[]))), {
+    initialValue: [] as Propuesta[],
+  });
+  proyectos = toSignal(this.proyectosService.listenProyectos().pipe(catchError(() => of([] as Proyecto[]))), {
+    initialValue: [] as Proyecto[],
+  });
+  clientes = toSignal(this.clientesService.listenClientes().pipe(catchError(() => of([] as Cliente[]))), {
+    initialValue: [] as Cliente[],
+  });
+  fiscalSettings = toSignal(
+    this.fiscalService.listenFiscalSettings().pipe(catchError(() => of(FISCAL_DEFAULTS))),
+    { initialValue: FISCAL_DEFAULTS }
+  );
 
-  filtroTipoGasto = signal<'todos' | 'gasto_operativo' | 'inversion'>('todos');
+  filtroTipoGasto = signal<'todos' | TipoDestinoGasto>('todos');
+  periodoContable = signal<string>('todos');
+  filtroLibroMayor = signal<'todos' | 'ingresos' | 'egresos' | 'sueldos_retiros'>('todos');
+  metodosPagoOrden: Record<string, Gasto['metodoPago']> = {};
+  comprobantesOrden: Record<string, string> = {};
 
-  // Columnas para tablas
   columnasPagos: string[] = ['fecha', 'recibo', 'cliente', 'concepto', 'metodo', 'monto', 'acciones'];
   columnasPendientes: string[] = ['cliente', 'proyecto', 'total', 'cobrado', 'saldo', 'acciones'];
-  columnasGastos: string[] = ['fecha', 'concepto', 'categoria', 'tipoDestino', 'metodoPago', 'comprobanteRef', 'monto', 'acciones'];
+  columnasGastos: string[] = ['fecha', 'concepto', 'categoria', 'tipoDestino', 'estadoPago', 'comprobanteRef', 'monto', 'acciones'];
 
-  // ── Métricas Computadas de Cobranzas ──
-  totalCobradoUSD = computed(() => {
-    return this.pagos()
-      .filter((p) => p.currency === 'USD')
-      .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+  // ── Encabezado contextual según área ──
+  readonly tituloArea = computed(() => {
+    switch (this.modoVista) {
+      case 'cobranzas': return 'Facturación y Cobranzas';
+      case 'gastos': return 'Pagos, Gastos y Compras';
+      case 'contabilidad': return 'Contabilidad y Balances Mensuales';
+      default: return 'Administración, Finanzas y Contabilidad';
+    }
   });
 
-  totalCobradoARS = computed(() => {
-    return this.pagos()
-      .filter((p) => p.currency === 'ARS')
-      .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+  readonly subtituloArea = computed(() => {
+    switch (this.modoVista) {
+      case 'cobranzas': return 'Control exclusivo de señas, saldos finales por Demo aprobada y emisión de recibos REC-*.';
+      case 'gastos': return 'Tesorería de salida: pago de órdenes liquidadas por RRHH, gastos operativos (OPEX) y compras (CAPEX).';
+      case 'contabilidad': return 'Consolidado integral mes a mes de ingresos, OPEX, sueldos, inversiones CAPEX y retiros de ganancias.';
+      default: return 'Gestión segmentada de cobranzas, tesorería de egresos y contabilidad mensual.';
+    }
   });
 
-  // ── Métricas Computadas de Gastos e Inversión ──
-  gastosFiltrados = computed(() => {
+  // ── Balance Contable por Mes y Acumulado (Fuente única DRY) ──
+  readonly balanceContable = computed<BalanceContableConsolidado>(() =>
+    calcularBalanceContable(this.pagos(), this.gastos(), this.periodoContable())
+  );
+
+  // ── Cobranzas ──
+  readonly totalCobradoUSD = computed(() => this.balanceContable().resumenPeriodo.ingresosUSD);
+  readonly totalCobradoARS = computed(() => this.balanceContable().resumenPeriodo.ingresosARS);
+
+  // ── Tesorería / Gastos & Órdenes pendientes ──
+  readonly ordenesPendientesTesoreria = computed<Gasto[]>(() =>
+    this.gastos().filter((g) => g.estadoPago === 'pendiente_pago')
+  );
+
+  readonly gastosPagados = computed<Gasto[]>(() =>
+    this.gastos().filter((g) => g.estadoPago !== 'pendiente_pago')
+  );
+
+  readonly gastosFiltrados = computed(() => {
     const f = this.filtroTipoGasto();
-    if (f === 'todos') return this.gastos();
-    return this.gastos().filter((g) => g.tipoDestino === f);
+    const lista = this.gastosPagados();
+    if (f === 'todos') return lista;
+    return lista.filter((g) => g.tipoDestino === f);
   });
 
-  totalGastosUSD = computed(() => {
-    return this.gastos()
-      .filter((g) => g.currency === 'USD' && g.tipoDestino === 'gasto_operativo')
-      .reduce((acc, curr) => acc + (Number(curr.monto) || 0), 0);
+  readonly totalGastosUSD = computed(() => this.balanceContable().cajaGlobalActual.opexUSD);
+  readonly totalInversionUSD = computed(() => this.balanceContable().cajaGlobalActual.capexUSD);
+  readonly totalSueldosYRetirosUSD = computed(
+    () =>
+      this.balanceContable().cajaGlobalActual.sueldosUSD +
+      this.balanceContable().cajaGlobalActual.retirosCapitalUSD
+  );
+  readonly totalEgresosARS = computed(() => {
+    const c = this.balanceContable().cajaGlobalActual;
+    return c.opexARS + c.sueldosARS + c.capexARS + c.retirosCapitalARS;
   });
 
-  totalGastosARS = computed(() => {
-    return this.gastos()
-      .filter((g) => g.currency === 'ARS' && g.tipoDestino === 'gasto_operativo')
-      .reduce((acc, curr) => acc + (Number(curr.monto) || 0), 0);
-  });
-
-  totalInversionUSD = computed(() => {
-    return this.gastos()
-      .filter((g) => g.currency === 'USD' && g.tipoDestino === 'inversion')
-      .reduce((acc, curr) => acc + (Number(curr.monto) || 0), 0);
-  });
-
-  totalInversionARS = computed(() => {
-    return this.gastos()
-      .filter((g) => g.currency === 'ARS' && g.tipoDestino === 'inversion')
-      .reduce((acc, curr) => acc + (Number(curr.monto) || 0), 0);
-  });
-
-  totalEgresosUSD = computed(() => this.totalGastosUSD() + this.totalInversionUSD());
-  totalEgresosARS = computed(() => this.totalGastosARS() + this.totalInversionARS());
-
-  // ── Balance y Rentabilidad Neta ──
-  gananciaOperativaUSD = computed(() => this.totalCobradoUSD() - this.totalGastosUSD());
-  cajaDisponibleUSD = computed(() => this.totalCobradoUSD() - this.totalEgresosUSD());
-
-  margenRentabilidadPercent = computed(() => {
-    const cobrado = this.totalCobradoUSD();
-    if (cobrado <= 0) return 0;
-    return Math.round((this.gananciaOperativaUSD() / cobrado) * 100);
-  });
-
-  cuentasPorCobrar = computed<CuentaPorCobrar[]>(() => {
+  readonly cuentasPorCobrar = computed<CuentaPorCobrar[]>(() => {
     const props = this.propuestas().filter(
       (p) => p.status === 'aceptado' || p.status === 'en_desarrollo' || p.status === 'finalizado'
     );
     const pagosList = this.pagos();
     const proysList = this.proyectos();
 
-    return props.map((prop) => {
-      const pagosDeProp = pagosList.filter((pg) => pg.propuestaId === prop.id);
-      const totalCobrado = pagosDeProp.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
-      const totalAmount = Number(prop.totalAmount) || 0;
-      const saldoPendiente = Math.max(0, totalAmount - totalCobrado);
-      const porcentajeCobrado = totalAmount > 0 ? Math.round((totalCobrado / totalAmount) * 100) : 0;
+    return props
+      .map((prop) => {
+        const monedaContrato = (prop.currency as 'ARS' | 'USD') || 'USD';
+        const pagosDeProp = pagosList.filter((pg) => pg.propuestaId === prop.id);
+        const totalCobrado = pagosDeProp.reduce(
+          (acc, curr) =>
+            acc +
+            convertirAMonedaContrato(
+              Number(curr.amount) || 0,
+              curr.currency,
+              monedaContrato,
+              curr.exchangeRate
+            ),
+          0
+        );
+        const totalAmount = Number(prop.totalAmount) || 0;
+        const saldoPendiente = Math.max(0, Math.round((totalAmount - totalCobrado) * 100) / 100);
+        const porcentajeCobrado = totalAmount > 0 ? Math.round((totalCobrado / totalAmount) * 100) : 0;
 
-      const proy = proysList.find((pj) => pj.propuestaId === prop.id || pj.id === prop.id);
-      let ordenCobroTipo = 'Cuota / Saldo en Curso';
-      if (proy?.status === 'esperando_anticipo') {
-        ordenCobroTipo = 'Seña Inicial (Libera a Desarrollo)';
-      } else if (proy?.status === 'pago_final_pendiente') {
-        ordenCobroTipo = 'Saldo Final (Demo Aprobada → Entrega)';
-      } else if (proy?.status === 'demo_cliente') {
-        ordenCobroTipo = 'Demo con Cliente (Pre-Entrega)';
-      }
+        const proy = proysList.find((pj) => pj.propuestaId === prop.id || pj.id === prop.id);
+        let ordenCobroTipo = 'Cuota / Saldo en Curso';
+        if (proy?.status === 'esperando_anticipo') {
+          ordenCobroTipo = 'Seña Inicial (Libera a Desarrollo)';
+        } else if (proy?.status === 'pago_final_pendiente') {
+          ordenCobroTipo = 'Saldo Final (Demo Aprobada → Entrega)';
+        } else if (proy?.status === 'demo_cliente') {
+          ordenCobroTipo = 'Demo con Cliente (Pre-Entrega)';
+        }
 
-      return {
-        propuestaId: prop.id || '',
-        proyectoId: proy?.id,
-        proyectoStatus: proy?.status,
-        ordenCobroTipo,
-        clientId: prop.clientId,
-        clientName: prop.clientPreviewName || 'Cliente',
-        projectTitle: prop.title || 'Proyecto sin título',
-        currency: (prop.currency as 'ARS' | 'USD') || 'USD',
-        totalAmount,
-        totalCobrado,
-        saldoPendiente,
-        porcentajeCobrado,
-        estado: prop.status || 'aceptado',
-      };
-    }).filter((c) => c.saldoPendiente > 0);
+        return {
+          propuestaId: prop.id || '',
+          proyectoId: proy?.id,
+          proyectoStatus: proy?.status,
+          ordenCobroTipo,
+          clientId: prop.clientId,
+          clientName: prop.clientPreviewName || 'Cliente',
+          projectTitle: prop.title || 'Proyecto sin título',
+          currency: (prop.currency as 'ARS' | 'USD') || 'USD',
+          totalAmount,
+          totalCobrado,
+          saldoPendiente,
+          porcentajeCobrado,
+          estado: prop.status || 'aceptado',
+        };
+      })
+      .filter((c) => c.saldoPendiente > 0);
   });
 
-  saldoPendienteUSD = computed(() => {
-    return this.cuentasPorCobrar()
-      .filter((c) => c.currency === 'USD')
-      .reduce((acc, curr) => acc + curr.saldoPendiente, 0);
-  });
-
-  saldoPendienteARS = computed(() => {
-    return this.cuentasPorCobrar()
-      .filter((c) => c.currency === 'ARS')
-      .reduce((acc, curr) => acc + curr.saldoPendiente, 0);
-  });
-
-  // ── Reseñas y Satisfacción ──
-  resenas = computed<ResenaCliente[]>(() => {
-    const list: ResenaCliente[] = [];
-    const clientsMap = new Map(this.clientes().map((c) => [c.id, c.name]));
-
-    for (const proy of this.proyectos()) {
-      if (proy.reviewCompleted && proy.reviewStars) {
-        list.push({
-          proyectoId: proy.id || '',
-          proyectoTitle: proy.title,
-          clientId: proy.clientId,
-          clientName: clientsMap.get(proy.clientId) || 'Cliente',
-          stars: proy.reviewStars,
-          comment: proy.reviewComment || '',
-          fecha: proy.updatedAt || proy.createdAt || new Date().toISOString(),
-          publicada: !!proy.reviewPublicada,
-          token: proy.reviewToken,
-        });
+  private readonly resumenPorCobrar = computed(() => {
+    let usd = 0;
+    let ars = 0;
+    let senasUsd = 0;
+    let senasArs = 0;
+    for (const c of this.cuentasPorCobrar()) {
+      const esSena =
+        !c.proyectoStatus || c.proyectoStatus === 'esperando_anticipo' || c.proyectoStatus === 'pendiente';
+      if (c.currency === 'ARS') {
+        ars += c.saldoPendiente;
+        if (esSena) senasArs += c.saldoPendiente;
+      } else {
+        usd += c.saldoPendiente;
+        if (esSena) senasUsd += c.saldoPendiente;
       }
     }
-
-    return list.sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime());
+    return {
+      usd,
+      ars,
+      senasUsd,
+      saldosUsd: Math.max(0, usd - senasUsd),
+      senasArs,
+      saldosArs: Math.max(0, ars - senasArs),
+    };
   });
 
-  promedioEstrellas = computed<number>(() => {
-    const items = this.resenas();
-    if (items.length === 0) return 5.0;
-    const sum = items.reduce((acc, r) => acc + r.stars, 0);
-    return Number((sum / items.length).toFixed(1));
+  readonly saldoPendienteUSD = computed(() => this.resumenPorCobrar().usd);
+  readonly saldoPendienteARS = computed(() => this.resumenPorCobrar().ars);
+  readonly porCobrarSenasUSD = computed(() => this.resumenPorCobrar().senasUsd);
+  readonly porCobrarSaldosUSD = computed(() => this.resumenPorCobrar().saldosUsd);
+  readonly porCobrarSenasARS = computed(() => this.resumenPorCobrar().senasArs);
+  readonly porCobrarSaldosARS = computed(() => this.resumenPorCobrar().saldosArs);
+
+  readonly cajaProyectadaUSD = computed(
+    () =>
+      this.balanceContable().cajaGlobalActual.cajaCierreUSD +
+      this.saldoPendienteUSD() -
+      this.balanceContable().compromisosTotalesPendientesUSD
+  );
+  readonly cajaProyectadaARS = computed(
+    () =>
+      this.balanceContable().cajaGlobalActual.cajaCierreARS +
+      this.saldoPendienteARS() -
+      this.balanceContable().compromisosTotalesPendientesARS
+  );
+
+  // ── Libro Mayor Unificado para Contabilidad ──
+  readonly libroMayor = computed<MovimientoContableRow[]>(() => {
+    const perSel = this.periodoContable();
+    const filtroTipo = this.filtroLibroMayor();
+    const out: MovimientoContableRow[] = [];
+
+    for (const p of this.pagos()) {
+      const per = extraerPeriodoMes(p.fechaCobro || p.createdAt, p.periodoMes);
+      if (perSel !== 'todos' && per !== perSel) continue;
+      if (filtroTipo === 'egresos' || filtroTipo === 'sueldos_retiros') continue;
+      out.push({
+        fecha: p.fechaCobro || (p.createdAt || '').slice(0, 10),
+        periodo: per,
+        tipo: 'Ingreso',
+        esIngreso: true,
+        concepto: `Cobro ${p.concept} · ${this.getNombreClienteDePago(p)} · ${this.getProyectoTituloDePago(p)}`,
+        origen: 'ADM_FAC',
+        estado: p.receiptNumber || 'Acreditado',
+        metodoPago: p.paymentMethod,
+        currency: p.currency,
+        monto: Number(p.amount) || 0,
+      });
+    }
+
+    for (const g of this.gastos()) {
+      const per = extraerPeriodoMes(g.fechaPago || g.fecha || g.createdAt, g.periodoMes);
+      if (perSel !== 'todos' && per !== perSel) continue;
+      if (filtroTipo === 'ingresos') continue;
+      if (
+        filtroTipo === 'sueldos_retiros' &&
+        g.tipoDestino !== 'sueldo_honorario' &&
+        g.tipoDestino !== 'retiro_capital'
+      ) {
+        continue;
+      }
+
+      const tipoLabel: MovimientoContableRow['tipo'] =
+        g.tipoDestino === 'inversion'
+          ? 'CAPEX'
+          : g.tipoDestino === 'sueldo_honorario'
+            ? 'Sueldo / Honorario'
+            : g.tipoDestino === 'retiro_capital'
+              ? 'Retiro Capital'
+              : 'OPEX';
+
+      out.push({
+        fecha: g.fechaPago || g.fecha,
+        periodo: per,
+        tipo: tipoLabel,
+        esIngreso: false,
+        concepto: g.beneficiario ? `${g.concepto} (${g.beneficiario})` : g.concepto,
+        origen: g.origenArea || 'ADM_PAG',
+        estado: g.estadoPago === 'pendiente_pago' ? 'Pendiente Tesorería' : 'Pagado',
+        metodoPago: g.metodoPago,
+        currency: g.currency,
+        monto: Number(g.monto) || 0,
+      });
+    }
+
+    return out.sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
   });
 
-  tasaSatisfaccion = computed<number>(() => {
-    const items = this.resenas();
-    if (items.length === 0) return 100;
-    const positivas = items.filter((r) => r.stars >= 4).length;
-    return Math.round((positivas / items.length) * 100);
-  });
-
-  ngOnInit(): void {
-    this.iniciarEscucha();
+  etiquetaMes(periodo: string): string {
+    return periodo === 'todos' ? 'Todos los Meses (Acumulado)' : formatearEtiquetaMes(periodo);
   }
 
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
+  etiquetaDestino(destino: string): string {
+    switch (destino) {
+      case 'inversion': return 'CAPEX (Activo)';
+      case 'sueldo_honorario': return 'Sueldo / Honorario';
+      case 'retiro_capital': return 'Retiro Capital';
+      default: return 'OPEX (Operativo)';
+    }
   }
-
-  iniciarEscucha(): void {
-    this.cargando.set(true);
-    this.sub = combineLatest({
-      pagos: this.pagosService.listenPagos().pipe(catchError(() => of([]))),
-      gastos: this.gastosService.listenGastos().pipe(catchError(() => of([]))),
-      propuestas: this.propuestasService.listenPropuestas().pipe(catchError(() => of([]))),
-      proyectos: this.proyectosService.listenProyectos().pipe(catchError(() => of([]))),
-      clientes: this.clientesService.listenClientes().pipe(catchError(() => of([]))),
-      fiscal: this.fiscalService.listenFiscalSettings().pipe(catchError(() => of(FISCAL_DEFAULTS))),
-    }).subscribe({
-      next: (data) => {
-        this.pagos.set(data.pagos);
-        this.gastos.set(data.gastos);
-        this.propuestas.set(data.propuestas);
-        this.proyectos.set(data.proyectos);
-        this.clientes.set(data.clientes);
-        if (data.fiscal) this.fiscalSettings.set(data.fiscal);
-        this.cargando.set(false);
-        this.cdr.detectChanges();
-
-        // Ejecutar sanación de pagos huérfanos en segundo plano
-        this.pagosService.autoSanarPagosHuerfanos();
-      },
-      error: (err) => {
-        console.error('Error al escuchar datos financieros:', err);
-        this.cargando.set(false);
-      },
-    });
-  }
-
-  // ── Acciones de Cobranza y Recibos ──
 
   getNombreClientePorId(clientId?: string | null): string {
     if (!clientId) return 'Cliente General';
@@ -306,84 +395,51 @@ export class FinanzasComponent implements OnInit, OnDestroy {
     }
     if (pago.propuestaId) {
       const prop = this.propuestas().find((pr) => pr.id === pago.propuestaId);
-      if (prop) {
-        if (prop.clientId) {
-          const c = this.clientes().find((cli) => cli.id === prop.clientId);
-          if (c) return c.name;
-        }
-        if (prop.clientPreviewName) return prop.clientPreviewName;
-      }
-      const proj = this.proyectos().find(
-        (pj) => pj.propuestaId === pago.propuestaId || pj.id === pago.propuestaId
-      );
-      if (proj) {
-        if (proj.clientName) return proj.clientName;
-        if (proj.clientId) {
-          const c = this.clientes().find((cli) => cli.id === proj.clientId);
-          if (c) return c.name;
-        }
-      }
+      if (prop?.clientPreviewName) return prop.clientPreviewName;
     }
-
-    // Fallback inteligente a clientes conocidos si el pago fue de proyectos históricos (Lucacen)
-    const proyLucacen = this.proyectos().find((pj) =>
-      pj.clientName?.toLowerCase().includes('lucacen')
-    );
-    if (proyLucacen?.clientName) return proyLucacen.clientName;
-
-    const cliLucacen = this.clientes().find((c) =>
-      c.name.toLowerCase().includes('lucacen')
-    );
-    if (cliLucacen) return cliLucacen.name;
-
     return 'Cliente General';
+  }
+
+  getProyectoTituloDePago(pago: Pago): string {
+    if (pago.propuestaId) {
+      const prop = this.propuestas().find((pr) => pr.id === pago.propuestaId);
+      if (prop?.title) return prop.title;
+      const proy = this.proyectos().find((pj) => pj.propuestaId === pago.propuestaId || pj.id === pago.propuestaId);
+      if (proy?.title) return proy.title;
+    }
+    return 'Servicios Digitales';
   }
 
   descargarRecibo(pago: Pago): void {
     const propuesta = this.propuestas().find((p) => p.id === pago.propuestaId);
-    let cliente = this.clientes().find((c) => c.id === pago.clientId || c.id === propuesta?.clientId);
-    if (!cliente && pago.propuestaId) {
-      const proj = this.proyectos().find((pj) => pj.propuestaId === pago.propuestaId || pj.id === pago.propuestaId);
-      if (proj && proj.clientId) {
-        cliente = this.clientes().find((c) => c.id === proj.clientId);
-      }
-    }
-    if (!cliente) {
-      cliente = this.clientes().find((c) => c.name.toLowerCase().includes('lucacen'));
-    }
-
+    const cliente = this.clientes().find((c) => c.id === pago.clientId || c.id === propuesta?.clientId);
     const clientName = cliente?.name || propuesta?.clientPreviewName || this.getNombreClienteDePago(pago);
-    const clientTaxId = cliente?.taxId || '';
-    const projectTitle = propuesta?.title || 'Servicios Digitales y Desarrollo de Software';
-    const totalAmount = propuesta?.totalAmount || pago.amount;
 
-    // Calcular saldo restante si está vinculado a una propuesta
     let saldoRestante: number | undefined;
     if (propuesta && propuesta.totalAmount) {
-      const todosLosPagos = this.pagos().filter((p) => p.propuestaId === propuesta.id);
-      const totalPagado = todosLosPagos.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
-      saldoRestante = Math.max(0, Number(propuesta.totalAmount) - totalPagado);
+      const monContrato = propuesta.currency || 'USD';
+      const totalPagado = this.pagos()
+        .filter((p) => p.propuestaId === propuesta.id)
+        .reduce(
+          (acc, curr) =>
+            acc +
+            convertirAMonedaContrato(Number(curr.amount) || 0, curr.currency, monContrato, curr.exchangeRate),
+          0
+        );
+      saldoRestante = Math.max(0, Math.round((Number(propuesta.totalAmount) - totalPagado) * 100) / 100);
     }
 
     const data: ReceiptData = {
       pago,
       clientName,
-      clientTaxId,
-      projectTitle,
-      totalAmount,
+      clientTaxId: cliente?.taxId || '',
+      projectTitle: propuesta?.title || 'Servicios Digitales y Desarrollo de Software',
+      totalAmount: propuesta?.totalAmount || pago.amount,
       saldoRestante,
       fiscal: this.fiscalSettings(),
     };
-
-    try {
-      generateReceiptPDF(data);
-      this.snackBar.open(`📄 Recibo oficial ${pago.receiptNumber || ''} generado y descargado con éxito.`, 'Cerrar', {
-        duration: 3500,
-      });
-    } catch (err) {
-      console.error('Error al generar recibo en PDF:', err);
-      this.snackBar.open('Error al generar el recibo en PDF.', 'Cerrar', { duration: 3500 });
-    }
+    generateReceiptPDF(data);
+    this.snackBar.open(`📄 Recibo oficial ${pago.receiptNumber || ''} descargado.`, 'Cerrar', { duration: 3000 });
   }
 
   cobrarCuentaPendiente(cuenta: CuentaPorCobrar): void {
@@ -398,183 +454,126 @@ export class FinanzasComponent implements OnInit, OnDestroy {
         saldoPendiente: cuenta.saldoPendiente,
       } as RegistrarPagoDialogData,
     });
-
-    dialogRef.afterClosed().subscribe((res) => {
-      if (res) {
-        this.snackBar.open('✅ Cobro registrado y acreditado en la cuenta corriente.', 'Cerrar', { duration: 3500 });
-      }
-    });
+    dialogRef.afterClosed().subscribe();
   }
 
   eliminarCobro(pago: Pago): void {
-    if (!pago.id) return;
-    const confirmacion = window.confirm(
-      `¿Estás seguro de que deseás anular el recibo ${pago.receiptNumber || ''} por ${pago.amount} ${pago.currency}?`
-    );
-    if (!confirmacion) return;
-
+    if (!pago.id || !window.confirm(`¿Anular el recibo ${pago.receiptNumber || ''}?`)) return;
     this.pagosService.eliminar(pago.id).subscribe({
-      next: () => {
-        this.snackBar.open('Recibo anulado y cobro eliminado.', '', { duration: 3000 });
-      },
-      error: (err) => {
-        console.error(err);
-        this.snackBar.open('Error al anular el cobro.', 'Cerrar', { duration: 3500 });
-      },
+      next: () => this.snackBar.open('Recibo anulado y cobro eliminado.', '', { duration: 2800 }),
+      error: () => this.snackBar.open('Error al anular el cobro.', 'Cerrar', { duration: 3000 }),
     });
   }
-
-  exportarLibroCobranzasCSV(): void {
-    const lista = this.pagos();
-    if (lista.length === 0) {
-      this.snackBar.open('No hay registros de cobranza para exportar.', 'Cerrar', { duration: 3000 });
-      return;
-    }
-
-    const headers = ['Fecha', 'Recibo Nro', 'Cliente', 'Concepto', 'Metodo Pago', 'Moneda', 'Monto'];
-    const rows = lista.map((p) => {
-      const fecha = p.createdAt ? new Date(p.createdAt).toLocaleDateString('es-AR') : '-';
-      const recibo = p.receiptNumber || '-';
-      const cliente = `"${this.getNombreClientePorId(p.clientId).replace(/"/g, '""')}"`;
-      const concepto = p.concept || '-';
-      const metodo = p.paymentMethod || '-';
-      const moneda = p.currency || 'USD';
-      const monto = p.amount || 0;
-      return [fecha, recibo, cliente, concepto, metodo, moneda, monto].join(';');
-    });
-
-    const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `WolfTeI_Libro_Cobranzas_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-
-    this.snackBar.open('📊 Libro de cobranzas exportado a CSV.', '', { duration: 3000 });
-  }
-
-  // ── Gestión de Gastos e Inversiones ──
 
   abrirConfiguracionFiscal(): void {
-    this.dialog.open(ConfiguracionFiscalDialogComponent, {
-      width: '680px',
+    this.dialog.open(ConfiguracionFiscalDialogComponent, { width: '680px' });
+  }
+
+  abrirRegistrarGasto(tipoInicial: TipoDestinoGasto = 'gasto_operativo'): void {
+    const dialogRef = this.dialog.open(RegistrarGastoDialogComponent, {
+      width: '580px',
+      data: {
+        permitirRetiroDirecto: this.modoVista === 'contabilidad' || this.modoVista === 'completo',
+        tipoInicial,
+      },
+    });
+    dialogRef.afterClosed().subscribe((res) => {
+      if (res) this.snackBar.open('✅ Movimiento registrado y computado.', 'OK', { duration: 3000 });
     });
   }
 
-  abrirRegistrarGasto(): void {
-    const dialogRef = this.dialog.open(RegistrarGastoDialogComponent, {
-      width: '560px',
-    });
-
-    dialogRef.afterClosed().subscribe((res) => {
-      if (res) {
-        this.snackBar.open('✅ Egreso registrado y computado en el balance.', 'Cerrar', { duration: 3500 });
-      }
+  acreditarOrdenLiquidacion(orden: Gasto): void {
+    if (!orden.id) return;
+    const metodoPago = this.metodosPagoOrden[orden.id] || orden.metodoPago || 'transferencia';
+    const comprobanteRef = (this.comprobantesOrden[orden.id] || '').trim();
+    this.gastosService.confirmarPagoOrden(orden.id, { metodoPago, comprobanteRef }).subscribe({
+      next: () => {
+        this.snackBar.open('✅ Orden abonada desde Tesorería y descontada de Caja.', 'OK', { duration: 3500 });
+      },
+      error: (err) => {
+        this.snackBar.open(typeof err === 'string' ? err : 'No se pudo confirmar el pago.', 'Cerrar', { duration: 3500 });
+      },
     });
   }
 
   eliminarGasto(gasto: Gasto): void {
-    if (!gasto.id) return;
-    const ok = window.confirm(`¿Estás seguro de que deseás eliminar el registro de gasto "${gasto.concepto}" por ${gasto.monto} ${gasto.currency}?`);
-    if (!ok) return;
-
+    if (!gasto.id || !window.confirm(`¿Eliminar "${gasto.concepto}" por ${gasto.monto} ${gasto.currency}?`)) return;
     this.gastosService.eliminar(gasto.id).subscribe({
-      next: () => {
-        this.snackBar.open('Registro de gasto eliminado correctamente.', '', { duration: 3000 });
-      },
-      error: (err) => {
-        console.error(err);
-        this.snackBar.open('Error al eliminar el gasto.', 'Cerrar', { duration: 3500 });
-      }
+      next: () => this.snackBar.open('Registro eliminado.', '', { duration: 2600 }),
+      error: () => this.snackBar.open('Error al eliminar registro.', 'Cerrar', { duration: 3000 }),
     });
   }
 
-  setFiltroTipoGasto(tipo: 'todos' | 'gasto_operativo' | 'inversion'): void {
+  setFiltroTipoGasto(tipo: 'todos' | TipoDestinoGasto): void {
     this.filtroTipoGasto.set(tipo);
   }
 
   getCategoriaInfo(categoria: string): { label: string; icon: string; color: string } {
     switch (categoria) {
-      case 'infraestructura':
-        return { label: 'Infraestructura', icon: 'cloud', color: '#38bdf8' };
-      case 'licencias_software':
-        return { label: 'Licencias / IDEs', icon: 'terminal', color: '#818cf8' };
-      case 'equipamiento_hardware':
-        return { label: 'Hardware / Equipos', icon: 'devices', color: '#34d399' };
-      case 'impuestos':
-        return { label: 'Impuestos / ARCA', icon: 'account_balance', color: '#fbbf24' };
-      case 'servicios_profesionales':
-        return { label: 'Servicios Profesionales', icon: 'work', color: '#c084fc' };
-      case 'marketing':
-        return { label: 'Marketing', icon: 'campaign', color: '#f472b6' };
-      case 'viaticos':
-        return { label: 'Viáticos', icon: 'commute', color: '#fb923c' };
-      default:
-        return { label: 'Otros Egresos', icon: 'more_horiz', color: '#94a3b8' };
+      case 'infraestructura': return { label: 'Infraestructura', icon: 'cloud', color: '#38bdf8' };
+      case 'licencias_software': return { label: 'Licencias / IDEs', icon: 'terminal', color: '#818cf8' };
+      case 'equipamiento_hardware': return { label: 'Hardware / Equipos', icon: 'devices', color: '#34d399' };
+      case 'impuestos': return { label: 'Impuestos / ARCA', icon: 'account_balance', color: '#fbbf24' };
+      case 'servicios_profesionales': return { label: 'Haberes / Honorarios', icon: 'badge', color: '#c084fc' };
+      case 'marketing': return { label: 'Marketing', icon: 'campaign', color: '#f472b6' };
+      case 'viaticos': return { label: 'Viáticos', icon: 'commute', color: '#fb923c' };
+      default: return { label: 'Otros / Retiros', icon: 'account_balance_wallet', color: '#94a3b8' };
     }
   }
 
-  exportarGastosCSV(): void {
-    const lista = this.gastos();
+  exportarLibroCobranzasCSV(): void {
+    const lista = this.pagos();
     if (lista.length === 0) {
-      this.snackBar.open('No hay registros de gastos para exportar.', 'Cerrar', { duration: 3000 });
+      this.snackBar.open('No hay cobranzas para exportar.', 'Cerrar', { duration: 2500 });
       return;
     }
+    const headers = ['Fecha', 'Recibo Nro', 'Cliente', 'Concepto', 'Metodo', 'Moneda', 'Monto'];
+    const rows = lista.map((p) =>
+      [
+        p.createdAt ? new Date(p.createdAt).toLocaleDateString('es-AR') : '-',
+        p.receiptNumber || '-',
+        `"${this.getNombreClienteDePago(p).replace(/"/g, '""')}"`,
+        p.concept || '-',
+        p.paymentMethod || '-',
+        p.currency || 'USD',
+        p.amount || 0,
+      ].join(';')
+    );
+    this.descargarCSV(`WolfTeI_Cobranzas_${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
+  }
 
-    const headers = ['Fecha', 'Concepto', 'Destino', 'Categoria', 'Metodo', 'Moneda', 'Monto', 'Comprobante', 'Notas'];
-    const rows = lista.map((g) => {
-      const fecha = g.fecha || '-';
-      const concepto = `"${g.concepto.replace(/"/g, '""')}"`;
-      const destino = g.tipoDestino === 'inversion' ? 'Inversion CAPEX' : 'Gasto Operativo OPEX';
-      const categoria = g.categoria || '-';
-      const metodo = g.metodoPago || '-';
-      const moneda = g.currency || 'USD';
-      const monto = g.monto || 0;
-      const comp = `"${(g.comprobanteRef || '').replace(/"/g, '""')}"`;
-      const notas = `"${(g.notas || '').replace(/"/g, '""')}"`;
-      return [fecha, concepto, destino, categoria, metodo, moneda, monto, comp, notas].join(';');
-    });
+  exportarLibroContableCSV(): void {
+    const rowsData = this.libroMayor();
+    if (rowsData.length === 0) {
+      this.snackBar.open('No hay movimientos contables en este período.', 'Cerrar', { duration: 2500 });
+      return;
+    }
+    const headers = ['Fecha', 'Periodo', 'Tipo', 'Concepto', 'Origen', 'Estado', 'Metodo', 'Moneda', 'Monto'];
+    const rows = rowsData.map((r) =>
+      [
+        r.fecha,
+        r.periodo,
+        r.tipo,
+        `"${r.concepto.replace(/"/g, '""')}"`,
+        r.origen,
+        r.estado,
+        r.metodoPago,
+        r.currency,
+        r.esIngreso ? r.monto : -r.monto,
+      ].join(';')
+    );
+    this.descargarCSV(`WolfTeI_Libro_Contable_${this.periodoContable()}.csv`, headers, rows);
+  }
 
+  private descargarCSV(filename: string, headers: string[], rows: string[]): void {
     const csvContent = '\uFEFF' + [headers.join(';'), ...rows].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `WolfTeI_Libro_Gastos_Inversiones_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
-
-    this.snackBar.open('📊 Libro de gastos exportado a CSV para contador.', '', { duration: 3000 });
-  }
-
-  // ── Moderación de Reseñas ──
-
-  cambiarEstadoPublicacion(resena: ResenaCliente, publicada: boolean): void {
-    const estadoPrevio = resena.publicada;
-    resena.publicada = publicada;
-
-    this.proyectosService.alternarPublicacionResena(resena.proyectoId, publicada).subscribe({
-      next: () => {
-        const msg = publicada
-          ? '🌟 Reseña APROBADA para publicación en la web pública.'
-          : '🔒 Reseña oculta de la web pública.';
-        this.snackBar.open(msg, 'Cerrar', { duration: 3000 });
-      },
-      error: (err) => {
-        console.error('Error al moderar reseña:', err);
-        resena.publicada = estadoPrevio;
-        this.snackBar.open('Error al actualizar la visibilidad de la reseña.', 'Cerrar', { duration: 3500 });
-      },
-    });
-  }
-
-  copiarTestimonio(resena: ResenaCliente): void {
-    const estrellasStr = '⭐'.repeat(resena.stars);
-    const texto = `"${resena.comment}"\n\n— ${resena.clientName} (${resena.proyectoTitle})\nCalificación: ${estrellasStr} (${resena.stars}/5)`;
-    navigator.clipboard.writeText(texto).then(() => {
-      this.snackBar.open('📋 Testimonio copiado al portapapeles.', '', { duration: 2500 });
-    });
+    this.snackBar.open('📊 Archivo CSV exportado con éxito.', 'OK', { duration: 2500 });
   }
 }

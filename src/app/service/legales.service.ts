@@ -1,5 +1,6 @@
 import { Injectable, inject, NgZone, signal } from '@angular/core';
-import { Observable, filter, from, tap } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Observable, from, tap } from 'rxjs';
 import { AuthService } from './auth.service';
 import {
   crearStreamDesdeBackend,
@@ -121,12 +122,19 @@ export class LegalesService {
   /** Caché reactiva de plantillas maestras vigentes disponible para todas las áreas (Ventas, RRHH, Desarrollo, etc.). */
   public readonly plantillasVigentes = signal<PlantillaLegal[]>([]);
 
+  /** Stream multicast compartido para plantillas legales; evita múltiples listeners IPC simultáneos. */
+  private readonly plantillas$ = crearStreamDesdeBackend<PlantillaLegal[]>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'legales://actualizado',
+    comandoLista: 'listar_plantillas_legales_backend',
+    fallbackSinTauri: [],
+  }).pipe(tap((lista) => this.plantillasVigentes.set(lista ?? [])));
+
   constructor() {
     registrarProveedorPlantillasLegales(() => this.plantillasVigentes());
     if (esEntornoTauri()) {
-      this.authService.sesionBackendLista$
-        .pipe(filter(Boolean))
-        .subscribe(() => this.recargarCachePlantillas());
+      this.plantillas$.pipe(takeUntilDestroyed()).subscribe({ error: () => {} });
     }
   }
 
@@ -140,13 +148,7 @@ export class LegalesService {
   }
 
   listenPlantillas(): Observable<PlantillaLegal[]> {
-    return crearStreamDesdeBackend<PlantillaLegal[]>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'legales://actualizado',
-      comandoLista: 'listar_plantillas_legales_backend',
-      fallbackSinTauri: [],
-    }).pipe(tap((lista) => this.plantillasVigentes.set(lista ?? [])));
+    return this.plantillas$;
   }
 
   obtenerVigentePorCodigo(codigo: string): PlantillaLegal | undefined {

@@ -114,15 +114,35 @@ export class FlujoService {
   private authService = inject(AuthService);
   private ngZone = inject(NgZone);
 
+  private readonly estimaciones$ = crearStreamDesdeBackend<SolicitudEstimacion[]>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'flujo://estimaciones',
+    comandoLista: 'listar_estimaciones_backend',
+    fallbackSinTauri: [],
+    pollIntervalMs: 25000,
+  });
+
+  private readonly blacklist$ = crearStreamDesdeBackend<ReferenciaCostoTercero[]>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'flujo://config',
+    comandoLista: 'listar_blacklist_comercial_backend',
+    fallbackSinTauri: [],
+    pollIntervalMs: 30000,
+  });
+
+  private readonly plantillasPropuesta$ = crearStreamDesdeBackend<PlantillaPropuestaComercial[]>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'flujo://config',
+    comandoLista: 'listar_plantillas_propuesta_backend',
+    fallbackSinTauri: [],
+    pollIntervalMs: 30000,
+  });
+
   listenEstimaciones(): Observable<SolicitudEstimacion[]> {
-    return crearStreamDesdeBackend<SolicitudEstimacion[]>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'flujo://estimaciones',
-      comandoLista: 'listar_estimaciones_backend',
-      fallbackSinTauri: [],
-      pollIntervalMs: 25000,
-    });
+    return this.estimaciones$;
   }
 
   obtenerCatalogoCostosTerceros(): Observable<ReferenciaCostoTercero[]> {
@@ -230,14 +250,7 @@ export class FlujoService {
   }
 
   listenBlacklist(): Observable<ReferenciaCostoTercero[]> {
-    return crearStreamDesdeBackend<ReferenciaCostoTercero[]>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'flujo://config',
-      comandoLista: 'listar_blacklist_comercial_backend',
-      fallbackSinTauri: [],
-      pollIntervalMs: 30000,
-    });
+    return this.blacklist$;
   }
 
   guardarItemBlacklist(item: Partial<ReferenciaCostoTercero>, id?: string): Observable<ReferenciaCostoTercero> {
@@ -261,14 +274,7 @@ export class FlujoService {
   }
 
   listenPlantillasPropuesta(): Observable<PlantillaPropuestaComercial[]> {
-    return crearStreamDesdeBackend<PlantillaPropuestaComercial[]>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'flujo://config',
-      comandoLista: 'listar_plantillas_propuesta_backend',
-      fallbackSinTauri: [],
-      pollIntervalMs: 30000,
-    });
+    return this.plantillasPropuesta$;
   }
 
   guardarPlantillaPropuesta(

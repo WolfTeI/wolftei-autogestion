@@ -65,6 +65,8 @@ const PLANES_ONBOARDING: readonly RutaCapacitacion[] = [
   },
 ];
 
+const TOTAL_MODULOS_ONBOARDING = PLANES_ONBOARDING.reduce((acc, p) => acc + p.modulos.length, 0);
+
 /**
  * Estación operativa de RRHH -> Capacitación (`RH_CAP`).
  * Centraliza planes de onboarding, guías por departamento y progreso de inducción por rol.
@@ -95,9 +97,7 @@ export class RrhhCapacitacionComponent {
       : PLANES_ONBOARDING.filter((p) => p.departamentoId === filtro);
   });
 
-  readonly totalModulos = computed(() =>
-    PLANES_ONBOARDING.reduce((acc, p) => acc + p.modulos.length, 0)
-  );
+  readonly totalModulos = signal(TOTAL_MODULOS_ONBOARDING).asReadonly();
 
   toggleModulo(clave: string): void {
     this.completados.update((prev) => {

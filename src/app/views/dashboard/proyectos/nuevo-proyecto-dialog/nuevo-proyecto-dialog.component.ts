@@ -1,4 +1,5 @@
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatDialogRef, MAT_DIALOG_DATA, MatDialogModule } from '@angular/material/dialog';
@@ -43,6 +44,7 @@ export class NuevoProyectoDialogComponent implements OnInit {
   private clientesService = inject(ClientesService);
   private proyectosService = inject(ProyectosService);
   private snackBar = inject(MatSnackBar);
+  private destroyRef = inject(DestroyRef);
   data = inject<NuevoProyectoDialogData>(MAT_DIALOG_DATA, { optional: true });
 
   clientes = signal<Cliente[]>([]);
@@ -87,9 +89,12 @@ export class NuevoProyectoDialogComponent implements OnInit {
 
     this.cargarClientes();
 
-    this.form.get('clientId')?.valueChanges.subscribe((cid) => {
-      if (cid) this.cargarProyectosDelCliente(cid);
-    });
+    this.form
+      .get('clientId')
+      ?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((cid) => {
+        if (cid) this.cargarProyectosDelCliente(cid);
+      });
 
     if (cliIdInicial) {
       this.cargarProyectosDelCliente(cliIdInicial);

@@ -97,15 +97,17 @@ export class PropuestasService {
     );
   }
 
+  private readonly propuestas$ = crearStreamDesdeBackend<Propuesta[]>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'propuestas://actualizadas',
+    comandoLista: 'listar_propuestas_backend',
+    fallbackSinTauri: [],
+    pollIntervalMs: 30000,
+  });
+
   listenPropuestas(): Observable<Propuesta[]> {
-    return crearStreamDesdeBackend<Propuesta[]>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'propuestas://actualizadas',
-      comandoLista: 'listar_propuestas_backend',
-      fallbackSinTauri: [],
-      pollIntervalMs: 30000,
-    });
+    return this.propuestas$;
   }
 
   listar(): Observable<Propuesta[]> {

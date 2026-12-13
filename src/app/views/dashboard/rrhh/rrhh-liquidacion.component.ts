@@ -1,14 +1,17 @@
-import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule, CurrencyPipe } from '@angular/common';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { Subscription } from 'rxjs';
+import { of } from 'rxjs';
+import { catchError, map } from 'rxjs/operators';
 import { OrganizacionService } from '../../../service/organizacion.service';
 import { Gasto, GastosService } from '../../../service/gastos.service';
 import { AuthService } from '../../../service/auth.service';
@@ -27,6 +30,7 @@ import { formatearFechaLocal } from '../../../core/agenda/agenda-modelo.util';
   imports: [
     CommonModule,
     CurrencyPipe,
+    FormsModule,
     ReactiveFormsModule,
     MatCardModule,
     MatIconModule,
@@ -34,12 +38,13 @@ import { formatearFechaLocal } from '../../../core/agenda/agenda-modelo.util';
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
+    MatSlideToggleModule,
     MatSnackBarModule,
   ],
   templateUrl: './rrhh-liquidacion.component.html',
   styleUrl: './rrhh-liquidacion.component.scss',
 })
-export class RrhhLiquidacionComponent implements OnInit, OnDestroy {
+export class RrhhLiquidacionComponent {
   private organizacionService = inject(OrganizacionService);
   private gastosService = inject(GastosService);
   private authService = inject(AuthService);
@@ -47,61 +52,77 @@ export class RrhhLiquidacionComponent implements OnInit, OnDestroy {
   private fb = inject(FormBuilder);
   private snackBar = inject(MatSnackBar);
 
-  private subOrg?: Subscription;
-  private subGastos?: Subscription;
-
-  usuarios = signal<UsuarioSistema[]>([]);
-  liquidaciones = signal<Gasto[]>([]);
-  guardando = signal<boolean>(false);
-
-  readonly usuariosActivos = computed(() => this.usuarios().filter((u) => u.activo));
-
-  readonly totalLiquidadoARS = computed(() =>
-    this.liquidaciones()
-      .filter((g) => g.currency === 'ARS')
-      .reduce((acc, g) => acc + (Number(g.monto) || 0), 0)
+  usuarios = toSignal(
+    this.organizacionService.listenEstructura().pipe(
+      map((dto) => dto.usuarios ?? []),
+      catchError(() => of([] as UsuarioSistema[]))
+    ),
+    { initialValue: [] as UsuarioSistema[] }
   );
-
-  readonly totalLiquidadoUSD = computed(() =>
-    this.liquidaciones()
-      .filter((g) => g.currency === 'USD')
-      .reduce((acc, g) => acc + (Number(g.monto) || 0), 0)
-  );
-
-  formLiquidacion = this.fb.group({
-    colaborador: ['', [Validators.required, Validators.maxLength(120)]],
-    periodo: [new Date().toISOString().slice(0, 7), [Validators.required]],
-    monto: [null as number | null, [Validators.required, Validators.min(1)]],
-    currency: ['ARS' as 'ARS' | 'USD', [Validators.required]],
-    metodoPago: ['transferencia' as Gasto['metodoPago'], [Validators.required]],
-    asistenciaNotas: ['Asistencia completa sin novedades', [Validators.maxLength(240)]],
-  });
-
-  ngOnInit(): void {
-    this.subOrg = this.organizacionService.listenEstructura().subscribe({
-      next: (dto) => this.usuarios.set(dto.usuarios ?? []),
-      error: () => this.usuarios.set([]),
-    });
-
-    if (this.authService.tieneAlgunPermiso(['finanzas:ver_area', 'finanzas:ver_global'])) {
-      this.subGastos = this.gastosService.listenGastos().subscribe({
-        next: (lista) =>
-          this.liquidaciones.set(
+  liquidaciones = toSignal(
+    this.authService.tieneAlgunPermiso(['finanzas:ver_area', 'finanzas:ver_global'])
+      ? this.gastosService.listenGastos().pipe(
+          map((lista) =>
             lista.filter(
               (g) =>
+                g.tipoDestino === 'sueldo_honorario' ||
+                g.tipoDestino === 'retiro_capital' ||
                 g.categoria === 'servicios_profesionales' ||
                 (g.concepto || '').toLowerCase().includes('liquidación')
             )
           ),
-        error: () => this.liquidaciones.set([]),
-      });
-    }
-  }
+          catchError(() => of([] as Gasto[]))
+        )
+      : of([] as Gasto[]),
+    { initialValue: [] as Gasto[] }
+  );
+  guardando = signal<boolean>(false);
+  periodoFiltro = signal<string>(new Date().toISOString().slice(0, 7));
 
-  ngOnDestroy(): void {
-    this.subOrg?.unsubscribe();
-    this.subGastos?.unsubscribe();
-  }
+  readonly usuariosActivos = computed(() => this.usuarios().filter((u) => u.activo));
+
+  readonly liquidacionesDelPeriodo = computed(() => {
+    const p = this.periodoFiltro().trim();
+    const todas = this.liquidaciones();
+    if (!p || p === 'todos') return todas;
+    return todas.filter((g) => (g.periodoMes || (g.fecha || '').slice(0, 7)) === p);
+  });
+
+  private readonly resumenMontos = computed(() => {
+    let liquidadoArs = 0;
+    let liquidadoUsd = 0;
+    let retirosUsd = 0;
+    let retirosArs = 0;
+    for (const g of this.liquidacionesDelPeriodo()) {
+      const m = Number(g.monto) || 0;
+      const esRetiro = g.tipoDestino === 'retiro_capital';
+      if (g.currency === 'ARS') {
+        if (esRetiro) retirosArs += m;
+        else liquidadoArs += m;
+      } else if (g.currency === 'USD') {
+        if (esRetiro) retirosUsd += m;
+        else liquidadoUsd += m;
+      }
+    }
+    return { liquidadoArs, liquidadoUsd, retirosUsd, retirosArs };
+  });
+
+  readonly totalLiquidadoARS = computed(() => this.resumenMontos().liquidadoArs);
+  readonly totalLiquidadoUSD = computed(() => this.resumenMontos().liquidadoUsd);
+  readonly totalRetirosCapitalUSD = computed(() => this.resumenMontos().retirosUsd);
+  readonly totalRetirosCapitalARS = computed(() => this.resumenMontos().retirosArs);
+
+  formLiquidacion = this.fb.group({
+    tipoOrden: ['sueldo_honorario' as 'sueldo_honorario' | 'retiro_capital', [Validators.required]],
+    colaborador: ['', [Validators.maxLength(120)]],
+    titularRetiro: ['Carlos Alberto Prost', [Validators.maxLength(120)]],
+    periodo: [new Date().toISOString().slice(0, 7), [Validators.required]],
+    monto: [null as number | null, [Validators.required, Validators.min(1)]],
+    currency: ['ARS' as 'ARS' | 'USD', [Validators.required]],
+    metodoPago: ['transferencia' as Gasto['metodoPago'], [Validators.required]],
+    marcarPagadoDirecto: [false],
+    asistenciaNotas: ['Asistencia completa sin novedades', [Validators.maxLength(240)]],
+  });
 
   nombreDepartamento(id: string | null): string {
     if (!id) return 'Transversal';
@@ -135,6 +156,10 @@ export class RrhhLiquidacionComponent implements OnInit, OnDestroy {
     });
   }
 
+  esRolDirectivo(): boolean {
+    return this.authService.esTransversal();
+  }
+
   registrarLiquidacion(): void {
     if (this.formLiquidacion.invalid) {
       this.formLiquidacion.markAllAsTouched();
@@ -142,13 +167,31 @@ export class RrhhLiquidacionComponent implements OnInit, OnDestroy {
     }
 
     const v = this.formLiquidacion.value;
+    const esRetiro = v.tipoOrden === 'retiro_capital';
+    const beneficiario = (esRetiro ? v.titularRetiro : v.colaborador)?.trim() || '';
+    if (!beneficiario) {
+      this.snackBar.open(
+        esRetiro ? 'Indicá quién realiza el retiro de capital.' : 'Seleccioná un colaborador.',
+        'Cerrar',
+        { duration: 3000 }
+      );
+      return;
+    }
+
+    const pagadoDirecto = this.esRolDirectivo() && !!v.marcarPagadoDirecto;
     const nuevoGasto: Gasto = {
       fecha: formatearFechaLocal(new Date()),
-      concepto: `Liquidación ${v.periodo} - ${v.colaborador}`,
+      periodoMes: (v.periodo || new Date().toISOString().slice(0, 7)).slice(0, 7),
+      concepto: esRetiro
+        ? `Retiro de Ganancias ${v.periodo} - ${beneficiario}`
+        : `Liquidación Sueldo ${v.periodo} - ${beneficiario}`,
       monto: Number(v.monto),
       currency: (v.currency || 'ARS') as 'ARS' | 'USD',
-      categoria: 'servicios_profesionales',
-      tipoDestino: 'gasto_operativo',
+      categoria: esRetiro ? 'otro' : 'servicios_profesionales',
+      tipoDestino: esRetiro ? 'retiro_capital' : 'sueldo_honorario',
+      estadoPago: pagadoDirecto ? 'pagado' : 'pendiente_pago',
+      beneficiario,
+      origenArea: 'RH_LIQ',
       metodoPago: (v.metodoPago || 'transferencia') as Gasto['metodoPago'],
       notas: v.asistenciaNotas || undefined,
     };
@@ -157,12 +200,18 @@ export class RrhhLiquidacionComponent implements OnInit, OnDestroy {
     this.gastosService.registrar(nuevoGasto).subscribe({
       next: () => {
         this.guardando.set(false);
-        this.snackBar.open('Liquidación registrada en backend financiero.', 'OK', { duration: 3000 });
-        this.formLiquidacion.patchValue({ monto: null });
+        this.snackBar.open(
+          pagadoDirecto
+            ? 'Orden registrada e impactada directamente en Caja.'
+            : 'Orden emitida a Tesorería (Pagos/Gastos) en estado Pendiente de Pago.',
+          'OK',
+          { duration: 3500 }
+        );
+        this.formLiquidacion.patchValue({ monto: null, marcarPagadoDirecto: false });
       },
       error: () => {
         this.guardando.set(false);
-        this.snackBar.open('No se pudo registrar la liquidación.', 'Cerrar', { duration: 3500 });
+        this.snackBar.open('No se pudo registrar la orden de liquidación.', 'Cerrar', { duration: 3500 });
       },
     });
   }

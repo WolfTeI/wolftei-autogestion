@@ -1,7 +1,8 @@
-import { Component, inject, NgZone, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, DestroyRef, inject, NgZone, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, CurrencyPipe, DatePipe } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { take } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatCardModule } from '@angular/material/card';
@@ -79,12 +80,13 @@ const ESTADOS_PROYECTO = [
   templateUrl: './detalle-proyecto.component.html',
   styleUrls: ['./detalle-proyecto.component.scss']
 })
-export class DetalleProyectoComponent implements OnInit, OnDestroy {
+export class DetalleProyectoComponent implements OnInit {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private snackBar = inject(MatSnackBar);
   private dialog = inject(MatDialog);
   private ngZone = inject(NgZone);
+  private destroyRef = inject(DestroyRef);
 
   private proyectosService = inject(ProyectosService);
   private propuestasService = inject(PropuestasService);
@@ -92,8 +94,6 @@ export class DetalleProyectoComponent implements OnInit, OnDestroy {
   private clientesService = inject(ClientesService);
   private informesService = inject(InformesTecnicosService);
   private calendarioService = inject(CalendarioService);
-
-  private subEventosProyecto?: Subscription;
 
   cargando = signal<boolean>(true);
   proyecto = signal<ProyectoView | null>(null);
@@ -113,17 +113,16 @@ export class DetalleProyectoComponent implements OnInit, OnDestroy {
     const id = this.route.snapshot.paramMap.get('id');
     if (id) {
       this.cargarProyecto(id);
-      this.subEventosProyecto = this.calendarioService.listenEventosProyecto(id).subscribe({
-        next: (evs) => this.ngZone.run(() => this.eventosProyecto.set(evs)),
-        error: () => {},
-      });
+      this.calendarioService
+        .listenEventosProyecto(id)
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (evs) => this.ngZone.run(() => this.eventosProyecto.set(evs)),
+          error: () => {},
+        });
     } else {
       this.router.navigate(['/dashboard/proyectos']);
     }
-  }
-
-  ngOnDestroy(): void {
-    this.subEventosProyecto?.unsubscribe();
   }
 
   cargarProyecto(id: string): void {
@@ -167,17 +166,23 @@ export class DetalleProyectoComponent implements OnInit, OnDestroy {
           });
         }
 
-        // 4. Buscar si existe Informe Técnico asociado
-        this.informesService.listenInformes().subscribe({
-          next: (informes) => {
-            const inf = informes.find(i => 
-              (proj.clientId && i.clientId === proj.clientId) || 
-              (proj.clientName && i.clientName.toLowerCase() === proj.clientName.toLowerCase())
-            );
-            if (inf) this.informe.set(inf);
-          },
-          error: () => {}
-        });
+        // 4. Buscar si existe Informe Técnico asociado (sin dejar stream colgado)
+        const cid = proj.clientId;
+        const cnameLower = proj.clientName?.toLowerCase();
+        this.informesService
+          .listenInformes()
+          .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+          .subscribe({
+            next: (informes) => {
+              const inf = informes.find(
+                (i) =>
+                  (cid && i.clientId === cid) ||
+                  (cnameLower && i.clientName.toLowerCase() === cnameLower)
+              );
+              if (inf) this.informe.set(inf);
+            },
+            error: () => {},
+          });
 
         this.cargando.set(false);
       },

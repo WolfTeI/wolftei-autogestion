@@ -1,7 +1,7 @@
 import { Component, inject, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { MatDialogRef, MatDialogModule } from '@angular/material/dialog';
+import { MAT_DIALOG_DATA, MatDialogRef, MatDialogModule } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
@@ -38,9 +38,14 @@ export class RegistrarGastoDialogComponent implements OnInit {
   private gastosService = inject(GastosService);
   private dialogRef = inject(MatDialogRef<RegistrarGastoDialogComponent>);
   private snackBar = inject(MatSnackBar);
+  public data = inject<{ permitirRetiroDirecto?: boolean; tipoInicial?: TipoDestinoGasto } | null>(
+    MAT_DIALOG_DATA,
+    { optional: true }
+  );
 
   guardando = false;
   tipoDestinoSeleccionado: TipoDestinoGasto = 'gasto_operativo';
+  permitirRetiroDirecto = false;
 
   categorias: CategoriaOption[] = [
     { value: 'infraestructura', label: 'Infraestructura & Servidores', icon: 'cloud' },
@@ -65,7 +70,12 @@ export class RegistrarGastoDialogComponent implements OnInit {
     notas: ['']
   });
 
-  ngOnInit(): void {}
+  ngOnInit(): void {
+    this.permitirRetiroDirecto = !!this.data?.permitirRetiroDirecto;
+    if (this.data?.tipoInicial) {
+      this.setTipoDestino(this.data.tipoInicial);
+    }
+  }
 
   setTipoDestino(tipo: TipoDestinoGasto): void {
     this.tipoDestinoSeleccionado = tipo;
@@ -86,11 +96,14 @@ export class RegistrarGastoDialogComponent implements OnInit {
 
     const nuevoGasto: Gasto = {
       fecha: fv.fecha,
+      periodoMes: (fv.fecha || '').slice(0, 7),
       concepto: fv.concepto,
       monto: Number(fv.monto),
       currency: fv.currency,
       categoria: fv.categoria,
       tipoDestino: this.tipoDestinoSeleccionado,
+      estadoPago: 'pagado',
+      origenArea: this.permitirRetiroDirecto ? 'ADM_CON' : 'ADM_PAG',
       metodoPago: fv.metodoPago,
       comprobanteRef: fv.comprobanteRef,
       notas: fv.notas

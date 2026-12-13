@@ -27,9 +27,9 @@ pub async fn registrar_hito_bitacora_proyecto_backend(
     let autor = ctx
         .usuario
         .nombre_completo
-        .clone()
-        .unwrap_or_else(|| ctx.usuario.username.clone());
-    let registro = construir_registro_bitacora(&input, &ctx.usuario.uid, &autor)?;
+        .as_deref()
+        .unwrap_or(&ctx.usuario.username);
+    let registro = construir_registro_bitacora(&input, &ctx.usuario.uid, autor)?;
     let reg_json = serde_json::to_value(&registro).unwrap_or_else(|_| json!({}));
 
     let mut bitacora = proy
@@ -118,8 +118,8 @@ pub async fn derivar_ticket_soporte_backend(
     let autor = ctx
         .usuario
         .nombre_completo
-        .clone()
-        .unwrap_or_else(|| ctx.usuario.username.clone());
+        .as_deref()
+        .unwrap_or(&ctx.usuario.username);
 
     let (area_destino, estado_col, tipo_tarea, notas_derivacion) = match resolucion {
         "bug_programacion" => (

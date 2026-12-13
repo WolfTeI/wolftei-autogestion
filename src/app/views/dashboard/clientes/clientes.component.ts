@@ -1,4 +1,5 @@
-import { Component, OnInit, OnDestroy, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { MatTableModule } from '@angular/material/table';
 import { MatButtonModule } from '@angular/material/button';
@@ -10,7 +11,8 @@ import { MatCardModule } from '@angular/material/card';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { Subscription } from 'rxjs';
+import { of } from 'rxjs';
+import { catchError, tap } from 'rxjs/operators';
 import { NuevoClienteDialogComponent } from './nuevo-cliente-dialog/nuevo-cliente-dialog.component';
 import { EditarClienteDialogComponent } from './editar-cliente-dialog/editar-cliente-dialog.component';
 import { EliminarClienteDialogComponent } from './eliminar-cliente-dialog/eliminar-cliente-dialog.component';
@@ -33,48 +35,36 @@ import { EliminarClienteDialogComponent } from './eliminar-cliente-dialog/elimin
   templateUrl: './clientes.component.html',
   styleUrls: ['./clientes.component.scss']
 })
-export class ClientesComponent implements OnInit, OnDestroy {
+export class ClientesComponent implements OnInit {
   private clientesService = inject(ClientesService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
   private dialog = inject(MatDialog);
   private snackBar = inject(MatSnackBar);
-  private sub?: Subscription;
 
-  clientes = signal<Cliente[]>([]);
   isLoading = signal<boolean>(true);
+  clientes = toSignal(
+    this.clientesService.listenClientes().pipe(
+      tap(() => this.isLoading.set(false)),
+      catchError((error) => {
+        console.error('Error al escuchar clientes en tiempo real:', error);
+        this.isLoading.set(false);
+        return of([] as Cliente[]);
+      })
+    ),
+    { initialValue: [] as Cliente[] }
+  );
   displayedColumns: string[] = ['name', 'company', 'email', 'phone', 'reputation', 'actions'];
 
   ngOnInit(): void {
-    this.iniciarEscuchaTiempoReal();
-
     // Si la ruta es /dashboard/clientes/nuevo, abrir automáticamente el modal
     if (this.router.url.includes('/clientes/nuevo')) {
       setTimeout(() => this.abrirNuevoClienteDialog(), 200);
     }
   }
 
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
-  }
-
-  iniciarEscuchaTiempoReal() {
-    this.isLoading.set(true);
-    this.sub = this.clientesService.listenClientes().subscribe({
-      next: (data) => {
-        this.clientes.set(data);
-        this.isLoading.set(false);
-      },
-      error: (error) => {
-        console.error('Error al escuchar clientes en tiempo real:', error);
-        this.isLoading.set(false);
-      }
-    });
-  }
-
   cargarClientes() {
-    this.sub?.unsubscribe();
-    this.iniciarEscuchaTiempoReal();
+    // Stream reactivo compartido ya se refresca vía evento clientes://actualizados.
   }
 
   abrirNuevoClienteDialog(): void {

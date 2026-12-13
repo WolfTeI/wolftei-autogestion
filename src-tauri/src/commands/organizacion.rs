@@ -39,17 +39,16 @@ pub async fn listar_estructura_organizacion(
         areas = areas_base();
     }
 
-    let raw_users = listar_coleccion(&ctx.project_id, &ctx.id_token, "usuarios").await?;
-    let usuarios: Vec<Value> = raw_users
+    let usuarios: Vec<Value> = listar_coleccion(&ctx.project_id, &ctx.id_token, "usuarios")
+        .await?
         .into_iter()
         .map(|u| {
             let uid = u
                 .get("uid")
                 .or_else(|| u.get("id"))
                 .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let norm = normalizar_usuario(&uid, u.get("email").and_then(|v| v.as_str()), &u);
+                .unwrap_or("");
+            let norm = normalizar_usuario(uid, u.get("email").and_then(|v| v.as_str()), &u);
             serde_json::to_value(norm).unwrap_or(u)
         })
         .collect();

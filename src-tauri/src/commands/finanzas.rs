@@ -1,7 +1,7 @@
 use crate::core::estado_backend::BackendState;
 use crate::core::fecha_util::ahora_iso_utc;
 use crate::core::finanzas_core::{
-    calcular_sync_proyecto_al_pagar, preparar_nuevo_gasto, preparar_nuevo_pago,
+    calcular_sync_proyecto_al_pagar, equivalente_en_moneda_contrato, preparar_nuevo_pago,
     resolver_cliente_pago_huerfano,
 };
 use crate::core::flujo_catalogo::construir_registro_bitacora;
@@ -14,7 +14,6 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, State};
 
 const EVENTO_PAGOS: &str = "pagos://actualizados";
-const EVENTO_GASTOS: &str = "gastos://actualizados";
 const EVENTO_PROYECTOS: &str = "proyectos://actualizados";
 
 fn exigir_lectura_finanzas(state: &State<'_, BackendState>) -> Result<crate::core::estado_backend::ContextoSesion, String> {
@@ -105,6 +104,11 @@ pub async fn registrar_pago_backend(
             if let Some(pid_doc) = proj.get("id").and_then(|v| v.as_str()) {
                 let estado_actual = proj.get("status").and_then(|v| v.as_str()).unwrap_or("");
                 let total_proyecto = proj.get("totalAmount").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let moneda_contrato = proj
+                    .get("currency")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| *s == "ARS" || *s == "USD")
+                    .unwrap_or("USD");
                 let mut saldo_cubierto = false;
                 if total_proyecto > 0.0 {
                     if let Some(pid) = prop_id.filter(|s| !s.is_empty()) {
@@ -119,7 +123,12 @@ pub async fn registrar_pago_backend(
                         .unwrap_or_default();
                         let total_cobrado: f64 = pagos_prop
                             .iter()
-                            .filter_map(|p| p.get("amount").and_then(|v| v.as_f64()))
+                            .filter_map(|p| {
+                                let amt = p.get("amount").and_then(|v| v.as_f64())?;
+                                let mon_p = p.get("currency").and_then(|v| v.as_str()).unwrap_or("USD");
+                                let tc = p.get("exchangeRate").and_then(|v| v.as_f64()).unwrap_or(1.0);
+                                Some(equivalente_en_moneda_contrato(amt, mon_p, moneda_contrato, tc))
+                            })
                             .sum();
                         saldo_cubierto = total_cobrado + 0.01 >= total_proyecto;
                     }
@@ -211,7 +220,12 @@ pub async fn auto_sanar_pagos_huerfanos_backend(
 ) -> Result<u32, String> {
     let ctx = exigir_lectura_finanzas(&state)?;
     let pagos = listar_coleccion(&ctx.project_id, &ctx.id_token, "payments").await?;
-    if pagos.is_empty() {
+    if !pagos.iter().any(|p| {
+        p.get("clientId")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(true)
+    }) {
         return Ok(0);
     }
     let props = listar_coleccion(&ctx.project_id, &ctx.id_token, "proposals")
@@ -245,51 +259,4 @@ pub async fn auto_sanar_pagos_huerfanos_backend(
         let _ = app.emit(EVENTO_PAGOS, ());
     }
     Ok(sanados)
-}
-
-/// Lista egresos operativos e inversiones ordenados por fecha descendente.
-#[tauri::command]
-pub async fn listar_gastos_backend(state: State<'_, BackendState>) -> Result<Vec<Value>, String> {
-    let ctx = exigir_lectura_finanzas(&state)?;
-    let mut items = listar_coleccion(&ctx.project_id, &ctx.id_token, "expenses").await?;
-    items.sort_by(|a, b| {
-        let fa = a.get("fecha").and_then(|v| v.as_str()).unwrap_or("");
-        let fb = b.get("fecha").and_then(|v| v.as_str()).unwrap_or("");
-        fb.cmp(fa)
-    });
-    Ok(items)
-}
-
-/// Registra un gasto u orden de inversión en `expenses` desde Rust.
-#[tauri::command]
-pub async fn registrar_gasto_backend(
-    gasto: Value,
-    app: AppHandle,
-    state: State<'_, BackendState>,
-) -> Result<Value, String> {
-    let ctx = state.requerir_sesion()?;
-    if !es_rol_transversal(&ctx.usuario) && !tiene_permiso(&ctx.usuario, "finanzas:ver_area") {
-        return Err("No tenés permiso para registrar egresos.".to_string());
-    }
-
-    let payload = preparar_nuevo_gasto(&gasto)?;
-    let creado = crear_documento(&ctx.project_id, &ctx.id_token, "expenses", &payload).await?;
-    let _ = app.emit(EVENTO_GASTOS, ());
-    Ok(json!({ "id": creado["id"], "gasto": creado }))
-}
-
-/// Elimina un registro de gasto por su ID.
-#[tauri::command]
-pub async fn eliminar_gasto_backend(
-    id: String,
-    app: AppHandle,
-    state: State<'_, BackendState>,
-) -> Result<(), String> {
-    let ctx = state.requerir_sesion()?;
-    if !es_rol_transversal(&ctx.usuario) && !tiene_permiso(&ctx.usuario, "finanzas:ver_area") {
-        return Err("No tenés permiso para eliminar egresos.".to_string());
-    }
-    eliminar_documento(&ctx.project_id, &ctx.id_token, "expenses", &id).await?;
-    let _ = app.emit(EVENTO_GASTOS, ());
-    Ok(())
 }

@@ -10,15 +10,15 @@
     <mat-card class="kpi-box">
       <mat-icon>payments</mat-icon>
       <div>
-        <span class="lbl">Liquidado ARS</span>
-        <strong>{{ totalLiquidadoARS() | currency: 'ARS' : 'symbol' : '1.0-0' }}</strong>
+        <span class="lbl">Sueldos Liquidados ({{ periodoFiltro() === 'todos' ? 'Total' : periodoFiltro() }})</span>
+        <strong>{{ totalLiquidadoARS() | currency: 'ARS' : 'symbol' : '1.0-0' }} · {{ totalLiquidadoUSD() | currency: 'USD' : 'symbol' : '1.0-0' }}</strong>
       </div>
     </mat-card>
     <mat-card class="kpi-box">
-      <mat-icon>monetization_on</mat-icon>
+      <mat-icon>savings</mat-icon>
       <div>
-        <span class="lbl">Liquidado USD</span>
-        <strong>{{ totalLiquidadoUSD() | currency: 'USD' : 'symbol' : '1.0-0' }}</strong>
+        <span class="lbl">Retiros de Capital ({{ periodoFiltro() === 'todos' ? 'Total' : periodoFiltro() }})</span>
+        <strong>{{ totalRetirosCapitalUSD() | currency: 'USD' : 'symbol' : '1.0-0' }} · {{ totalRetirosCapitalARS() | currency: 'ARS' : 'symbol' : '1.0-0' }}</strong>
       </div>
     </mat-card>
   </div>
@@ -28,22 +28,37 @@
       <div class="panel-head">
         <mat-icon>receipt_long</mat-icon>
         <div>
-          <h2>Registrar Liquidación y Asistencia</h2>
-          <p>Emisión de honorarios/haberes vinculada al registro de egresos.</p>
+          <h2>Armar Orden de Liquidación o Retiro</h2>
+          <p>Calculá haberes o retiros de capital y derivalos a Tesorería (Pagos) para su acreditación.</p>
         </div>
       </div>
 
       <form [formGroup]="formLiquidacion" (ngSubmit)="registrarLiquidacion()" class="liq-form">
         <mat-form-field appearance="outline">
-          <mat-label>Colaborador</mat-label>
-          <mat-select formControlName="colaborador">
-            @for (u of usuariosActivos(); track u.username) {
-              <mat-option [value]="u.nombreCompleto || u.username">
-                {{ u.nombreCompleto || u.username }} ({{ u.role }})
-              </mat-option>
-            }
+          <mat-label>Tipo de Orden</mat-label>
+          <mat-select formControlName="tipoOrden">
+            <mat-option value="sueldo_honorario">Liquidación de Sueldo / Honorario</mat-option>
+            <mat-option value="retiro_capital">Retiro de Ganancias / Capital (Titular / Socio)</mat-option>
           </mat-select>
         </mat-form-field>
+
+        @if (formLiquidacion.value.tipoOrden === 'retiro_capital') {
+          <mat-form-field appearance="outline">
+            <mat-label>Titular / Socio que Retira*</mat-label>
+            <input matInput formControlName="titularRetiro" />
+          </mat-form-field>
+        } @else {
+          <mat-form-field appearance="outline">
+            <mat-label>Colaborador*</mat-label>
+            <mat-select formControlName="colaborador">
+              @for (u of usuariosActivos(); track u.username) {
+                <mat-option [value]="u.nombreCompleto || u.username">
+                  {{ u.nombreCompleto || u.username }} ({{ u.role }})
+                </mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        }
 
         <div class="row-2">
           <mat-form-field appearance="outline">
@@ -78,13 +93,19 @@
         </div>
 
         <mat-form-field appearance="outline">
-          <mat-label>Asistencia / Novedades del período</mat-label>
+          <mat-label>Asistencia / Detalle del período</mat-label>
           <textarea matInput rows="2" formControlName="asistenciaNotas"></textarea>
         </mat-form-field>
 
+        @if (esRolDirectivo()) {
+          <mat-slide-toggle formControlName="marcarPagadoDirecto" style="margin-bottom: 6px;">
+            Marcar como ya pagado directo (sin pasar por pendiente de Tesorería)
+          </mat-slide-toggle>
+        }
+
         <button mat-flat-button color="primary" type="submit" [disabled]="guardando()">
-          <mat-icon>check_circle</mat-icon>
-          {{ guardando() ? 'Registrando...' : 'Registrar Liquidación' }}
+          <mat-icon>send</mat-icon>
+          {{ guardando() ? 'Emitiendo...' : 'Emitir Orden a Tesorería (Pagos)' }}
         </button>
       </form>
     </mat-card>
@@ -120,16 +141,34 @@
         }
       </div>
 
-      <h3 class="sub-hist">Últimas Liquidaciones</h3>
-      @if (liquidaciones().length === 0) {
-        <p class="empty-hint">Todavía no hay liquidaciones registradas en este período.</p>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top: 10px;">
+        <h3 class="sub-hist" style="margin:0;">Órdenes Emitidas</h3>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <input
+            type="month"
+            [ngModel]="periodoFiltro() === 'todos' ? '' : periodoFiltro()"
+            (ngModelChange)="periodoFiltro.set($event || 'todos')"
+            style="background: rgba(15,23,42,0.8); color:#f8fafc; border:1px solid rgba(255,255,255,0.16); border-radius:6px; padding:4px 8px; font-size:0.78rem;"
+          />
+          <button mat-button type="button" (click)="periodoFiltro.set('todos')">Ver todo</button>
+        </div>
+      </div>
+
+      @if (liquidacionesDelPeriodo().length === 0) {
+        <p class="empty-hint">No hay liquidaciones ni retiros registrados en este período.</p>
       } @else {
         <div class="hist-list">
-          @for (liq of liquidaciones().slice(0, 6); track liq.id || liq.concepto) {
+          @for (liq of liquidacionesDelPeriodo().slice(0, 8); track liq.id || liq.concepto) {
             <div class="hist-row">
               <div>
                 <strong>{{ liq.concepto }}</strong>
-                <small>{{ liq.fecha }} · {{ liq.notas || 'Sin observaciones' }}</small>
+                <small>
+                  {{ liq.fecha }} ·
+                  <span [style.color]="liq.estadoPago === 'pendiente_pago' ? '#fde047' : '#34d399'">
+                    {{ liq.estadoPago === 'pendiente_pago' ? 'PENDIENTE EN PAGOS' : 'PAGADO' }}
+                  </span>
+                  {{ liq.comprobanteRef ? ' (' + liq.comprobanteRef + ')' : '' }}
+                </small>
               </div>
               <span class="amt">{{ liq.monto | currency: liq.currency : 'symbol' : '1.0-0' }}</span>
             </div>

@@ -1,4 +1,5 @@
-import { Component, computed, inject, Input, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, Input, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, CurrencyPipe } from '@angular/common';
 import { FormArray, FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
@@ -10,7 +11,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { combineLatest, of, Subscription } from 'rxjs';
+import { combineLatest, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
 import {
@@ -47,15 +48,14 @@ import { ClientesService, Cliente } from '../../../service/clientes.service';
   templateUrl: './flujo-config.component.html',
   styleUrl: './flujo-config.component.scss',
 })
-export class FlujoConfigComponent implements OnInit, OnDestroy {
+export class FlujoConfigComponent implements OnInit {
   @Input() modo: 'ventas' | 'arquitectura' = 'ventas';
 
   private flujoService = inject(FlujoService);
   private clientesService = inject(ClientesService);
   private fb = inject(FormBuilder);
   private snackBar = inject(MatSnackBar);
-
-  private sub?: Subscription;
+  private destroyRef = inject(DestroyRef);
 
   blacklist = signal<ReferenciaCostoTercero[]>([]);
   plantillas = signal<PlantillaPropuestaComercial[]>([]);
@@ -129,22 +129,20 @@ export class FlujoConfigComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    this.sub = combineLatest({
+    combineLatest({
       blacklist: this.flujoService.listenBlacklist().pipe(catchError(() => of([]))),
       plantillas: this.flujoService.listenPlantillasPropuesta().pipe(catchError(() => of([]))),
       clientes: this.clientesService.listenClientes().pipe(catchError(() => of([]))),
-    }).subscribe(({ blacklist, plantillas, clientes }) => {
-      this.blacklist.set(blacklist);
-      this.plantillas.set(plantillas);
-      this.clientes.set(clientes);
-      if (!this.plantillaVentaSel() && plantillas.length > 0) {
-        this.seleccionarPlantillaVenta(plantillas[0]);
-      }
-    });
-  }
-
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
+    })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ blacklist, plantillas, clientes }) => {
+        this.blacklist.set(blacklist);
+        this.plantillas.set(plantillas);
+        this.clientes.set(clientes);
+        if (!this.plantillaVentaSel() && plantillas.length > 0) {
+          this.seleccionarPlantillaVenta(plantillas[0]);
+        }
+      });
   }
 
   onClienteRapido(clientId: string): void {

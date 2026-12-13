@@ -1,4 +1,5 @@
-import { Injectable, inject, NgZone, signal, computed } from '@angular/core';
+import { Injectable, inject, NgZone, signal, computed, DestroyRef } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   isPermissionGranted,
   requestPermission,
@@ -41,6 +42,7 @@ export class NotificationService {
   private proyectosService = inject(ProyectosService);
   private pagosService = inject(PagosService);
   private ngZone = inject(NgZone);
+  private destroyRef = inject(DestroyRef);
 
   /** Historial reactivo de notificaciones para el centro lateral de WolfTeI. */
   notificaciones = signal<NotificacionInterna[]>(this.cargarHistorialLocal());
@@ -56,18 +58,19 @@ export class NotificationService {
   private inicializadoPropuestas = false;
   private inicializadoProyectos = false;
   private inicializadoPagos = false;
-  private timerVerificacion?: any;
+  private iniciado = false;
 
   /**
    * Inicializa los listeners en tiempo real para alimentar tanto las notificaciones nativas
    * de Windows como el centro de notificaciones interno de WolfTeI.
    */
   async init(): Promise<void> {
+    if (this.iniciado) return;
+    this.iniciado = true;
     this.escucharMensajesNuevos();
     this.escucharPropuestas();
     this.escucharProyectosYResenas();
     this.escucharCobrosNuevos();
-    this.iniciarMonitoreoPeriodico();
 
     try {
       const granted = await isPermissionGranted();
@@ -146,7 +149,10 @@ export class NotificationService {
    * 1. Escucha mensajes nuevos entrantes desde el formulario de contacto de la web.
    */
   private escucharMensajesNuevos(): void {
-    this.contactoService.listenMessages().subscribe({
+    this.contactoService
+      .listenMessages()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
       next: (mensajes) => {
         if (!this.inicializadoMensajes) {
           mensajes.forEach((m) => {
@@ -176,7 +182,10 @@ export class NotificationService {
    * 2. Escucha propuestas comerciales y detecta aceptación o visualización en vivo.
    */
   private escucharPropuestas(): void {
-    this.propuestasService.listenPropuestas().subscribe({
+    this.propuestasService
+      .listenPropuestas()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
       next: (propuestas) => {
         if (!this.inicializadoPropuestas) {
           propuestas.forEach((p) => {
@@ -223,7 +232,10 @@ export class NotificationService {
    * 3. Escucha proyectos, reseñas de satisfacción post-entrega y plazos de entrega.
    */
   private escucharProyectosYResenas(): void {
-    this.proyectosService.listenProyectos().subscribe({
+    this.proyectosService
+      .listenProyectos()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
       next: (proyectos) => {
         if (!this.inicializadoProyectos) {
           proyectos.forEach((pj) => {
@@ -263,7 +275,10 @@ export class NotificationService {
    * 4. Escucha cobros acreditados y recibos emitidos en tiempo real.
    */
   private escucharCobrosNuevos(): void {
-    this.pagosService.listenPagos().subscribe({
+    this.pagosService
+      .listenPagos()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
       next: (pagos) => {
         if (!this.inicializadoPagos) {
           pagos.forEach((p) => {
@@ -345,20 +360,5 @@ export class NotificationService {
         }
       }
     }
-  }
-
-  /**
-   * 6. Timer de verificación periódica (cada 60 minutos) mientras la app está abierta.
-   */
-  private iniciarMonitoreoPeriodico(): void {
-    if (this.timerVerificacion) {
-      clearInterval(this.timerVerificacion);
-    }
-    this.timerVerificacion = setInterval(() => {
-      this.proyectosService.getProyectos().subscribe({
-        next: (proyectos: Proyecto[]) => this.verificarVencimientosHitos(proyectos),
-        error: () => {},
-      });
-    }, 60 * 60 * 1000);
   }
 }

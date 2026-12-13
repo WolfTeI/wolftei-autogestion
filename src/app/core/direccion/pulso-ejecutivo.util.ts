@@ -4,6 +4,8 @@
  * cuellos de botella accionables y semáforos departamentales.
  */
 
+import { calcularBalanceContable, convertirAMonedaContrato } from '../finanzas/balance-mensual.util';
+
 export interface PulsoInput {
   propuestas?: any[];
   proyectos?: any[];
@@ -69,64 +71,89 @@ export function calcularPulsoEjecutivo(input: PulsoInput): PulsoEjecutivo {
   const estimaciones = input.estimaciones ?? [];
   const mensajes = input.mensajes ?? [];
 
-  let cobradoUSD = 0;
-  let cobradoARS = 0;
+  const bal = calcularBalanceContable(pagos, gastos, 'todos').cajaGlobalActual;
+  const cobradoUSD = bal.ingresosUSD;
+  const cobradoARS = bal.ingresosARS;
+  const gastosUSD = bal.opexUSD + bal.sueldosUSD + bal.capexUSD + bal.retirosCapitalUSD;
+  const gastosARS = bal.opexARS + bal.sueldosARS + bal.capexARS + bal.retirosCapitalARS;
+
+  const pagosPorPropuesta = new Map<string, any[]>();
   for (const pg of pagos) {
-    const monto = Number(pg?.amount) || 0;
-    if (pg?.currency === 'ARS') cobradoARS += monto;
-    else cobradoUSD += monto;
+    const pid = pg?.propuestaId;
+    if (!pid) continue;
+    let lista = pagosPorPropuesta.get(pid);
+    if (!lista) {
+      lista = [];
+      pagosPorPropuesta.set(pid, lista);
+    }
+    lista.push(pg);
   }
 
-  let gastosUSD = 0;
-  let gastosARS = 0;
-  for (const g of gastos) {
-    const monto = Number(g?.monto) || 0;
-    if (g?.currency === 'ARS') gastosARS += monto;
-    else gastosUSD += monto;
-  }
-
-  const aceptadas = propuestas.filter(
-    (p) => p?.status === 'aceptado' || p?.status === 'en_desarrollo' || p?.status === 'finalizado'
-  );
-  const propuestasVigentes = propuestas.filter((p) => p?.status !== 'cancelado');
-  const tasaConversion =
-    propuestasVigentes.length > 0
-      ? Math.round((aceptadas.length / propuestasVigentes.length) * 100)
-      : 0;
-
+  let propuestasAceptadas = 0;
+  let propuestasVigentes = 0;
+  let cntNeg = 0;
+  let cntVistas = 0;
   let pendienteCobroUSD = 0;
   let pendienteCobroARS = 0;
-  for (const prop of aceptadas) {
-    const total = Number(prop?.totalAmount) || 0;
-    const pagadoProp = pagos
-      .filter((pg) => pg?.propuestaId && pg.propuestaId === prop.id)
-      .reduce((acc, pg) => acc + (Number(pg?.amount) || 0), 0);
-    const saldo = Math.max(0, total - pagadoProp);
-    if (prop?.currency === 'ARS') pendienteCobroARS += saldo;
-    else pendienteCobroUSD += saldo;
+
+  for (const prop of propuestas) {
+    const st = prop?.status;
+    if (st !== 'cancelado') propuestasVigentes++;
+    if (!st || st === 'borrador' || st === 'enviado' || st === 'visto') cntNeg++;
+    if (st === 'visto') cntVistas++;
+
+    if (st === 'aceptado' || st === 'en_desarrollo' || st === 'finalizado') {
+      propuestasAceptadas++;
+      const total = Number(prop?.totalAmount) || 0;
+      const pgs = prop?.id ? pagosPorPropuesta.get(prop.id) : undefined;
+      let pagadoProp = 0;
+      if (pgs) {
+        for (const pg of pgs) {
+          pagadoProp += convertirAMonedaContrato(
+            Number(pg?.amount) || 0,
+            pg?.currency,
+            prop?.currency,
+            pg?.exchangeRate
+          );
+        }
+      }
+      const saldo = Math.max(0, total - pagadoProp);
+      if (prop?.currency === 'ARS') pendienteCobroARS += saldo;
+      else pendienteCobroUSD += saldo;
+    }
   }
 
-  const activos = proyectos.filter((p) => p?.status !== 'archivado' && p?.status !== 'cancelado');
-  const contarProy = (st: string) =>
-    activos.filter((p) =>
-      st === 'esperando_anticipo'
-        ? p?.status === 'esperando_anticipo' || p?.status === 'pendiente'
-        : p?.status === st
-    ).length;
+  const tasaConversion =
+    propuestasVigentes > 0 ? Math.round((propuestasAceptadas / propuestasVigentes) * 100) : 0;
 
-  const cntPendArq = estimaciones.filter((e) => e?.estado === 'pendiente_arquitectura').length;
-  const cntCotVta = estimaciones.filter((e) => e?.estado === 'cotizado_arquitectura').length;
-  const cntNeg = propuestas.filter(
-    (p) => !p?.status || p.status === 'borrador' || p.status === 'enviado' || p.status === 'visto'
-  ).length;
-  const cntVistas = propuestas.filter((p) => p?.status === 'visto').length;
+  let cntPendArq = 0;
+  let cntCotVta = 0;
+  for (const e of estimaciones) {
+    if (e?.estado === 'pendiente_arquitectura') cntPendArq++;
+    else if (e?.estado === 'cotizado_arquitectura') cntCotVta++;
+  }
 
-  const cntAnticipo = contarProy('esperando_anticipo');
-  const cntDes = contarProy('en_progreso');
-  const cntQa = contarProy('testing');
-  const cntDemo = contarProy('demo_cliente');
-  const cntPagoFinal = contarProy('pago_final_pendiente');
-  const cntEntregado = contarProy('entregado');
+  let proyectosActivos = 0;
+  let cntAnticipo = 0;
+  let cntDes = 0;
+  let cntQa = 0;
+  let cntDemo = 0;
+  let cntPagoFinal = 0;
+  let cntEntregado = 0;
+  const clientesSet = new Set<string>();
+
+  for (const p of proyectos) {
+    if (p?.clientId) clientesSet.add(p.clientId);
+    const st = p?.status;
+    if (st === 'archivado' || st === 'cancelado') continue;
+    proyectosActivos++;
+    if (st === 'esperando_anticipo' || st === 'pendiente') cntAnticipo++;
+    else if (st === 'en_progreso') cntDes++;
+    else if (st === 'testing') cntQa++;
+    else if (st === 'demo_cliente') cntDemo++;
+    else if (st === 'pago_final_pendiente') cntPagoFinal++;
+    else if (st === 'entregado') cntEntregado++;
+  }
 
   const embudoEtapas: EtapaEmbudo[] = [
     { id: 'arq', grupo: 'preventa', label: 'En Arquitectura', count: cntPendArq, color: '#00ff9c', ruta: '/dashboard/area/DES/DES_ARQ' },
@@ -232,7 +259,7 @@ export function calcularPulsoEjecutivo(input: PulsoInput): PulsoEjecutivo {
       nombre: 'Legales & Compliance',
       icono: 'gavel',
       color: '#e11d48',
-      cargaLabel: `${aceptadas.length} contratos aceptados · ${cntEntregado} garantías activas`,
+      cargaLabel: `${propuestasAceptadas} contratos aceptados · ${cntEntregado} garantías activas`,
       estado: 'estable',
       ruta: '/dashboard/area/LEG/LEG_COMP',
     },
@@ -258,9 +285,9 @@ export function calcularPulsoEjecutivo(input: PulsoInput): PulsoEjecutivo {
     pendienteCobroARS,
     tasaConversion,
     propuestasTotales: propuestas.length,
-    propuestasAceptadas: aceptadas.length,
-    proyectosActivos: activos.length,
-    clientesUnicos,
+    propuestasAceptadas,
+    proyectosActivos,
+    clientesUnicos: clientesSet.size,
     embudoEtapas,
     alertasCuelloBotella,
     semaforosDepartamentos,

@@ -84,17 +84,17 @@ fn get_autostart_status() -> Result<bool, String> {
     #[cfg(target_os = "windows")]
     {
         use std::process::Command;
-        let output = Command::new("reg")
+        let status = Command::new("reg")
             .args(&[
                 "query",
                 "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
                 "/v",
                 "WolfTeIAutogestion",
             ])
-            .output()
+            .status()
             .map_err(|e| e.to_string())?;
 
-        Ok(output.status.success())
+        Ok(status.success())
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -220,9 +220,10 @@ pub fn run() {
             commands::finanzas::registrar_pago_backend,
             commands::finanzas::eliminar_pago_backend,
             commands::finanzas::auto_sanar_pagos_huerfanos_backend,
-            commands::finanzas::listar_gastos_backend,
-            commands::finanzas::registrar_gasto_backend,
-            commands::finanzas::eliminar_gasto_backend,
+            commands::finanzas_liquidaciones::listar_gastos_backend,
+            commands::finanzas_liquidaciones::registrar_gasto_backend,
+            commands::finanzas_liquidaciones::eliminar_gasto_backend,
+            commands::finanzas_liquidaciones::confirmar_pago_egreso_backend,
             commands::fiscal::obtener_fiscal_backend,
             commands::fiscal::guardar_fiscal_backend,
             commands::comercial::listar_propuestas_backend,

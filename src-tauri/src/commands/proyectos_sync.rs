@@ -4,9 +4,7 @@ use crate::core::estado_backend::BackendState;
 use crate::core::fecha_util::ahora_iso_utc;
 use crate::core::politica_acceso::tiene_permiso;
 use crate::core::proyectos_core::evaluar_auto_heal_pagos;
-use crate::database::firestore_rest::{
-    actualizar_campos, consultar_igualdad, crear_documento, listar_coleccion,
-};
+use crate::database::firestore_rest::{actualizar_campos, consultar_igualdad, crear_documento};
 use crate::models::proyectos::{PropuestaOrigenInput, Proyecto};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, State};
@@ -132,16 +130,21 @@ pub async fn auto_heal_proyectos_pagos_backend(
     state: State<'_, BackendState>,
 ) -> Result<u32, String> {
     let ctx = state.requerir_sesion()?;
-    let proyectos_raw = listar_coleccion(&ctx.project_id, &ctx.id_token, "projects").await?;
+    // Consulta filtrada en Firestore para descargar solo proyectos pendientes de anticipo.
+    let proyectos_raw = consultar_igualdad(
+        &ctx.project_id,
+        &ctx.id_token,
+        "projects",
+        "status",
+        "esperando_anticipo",
+    )
+    .await?;
     let mut actualizados = 0u32;
 
     for val in proyectos_raw {
         let Ok(proj) = serde_json::from_value::<Proyecto>(val) else {
             continue;
         };
-        if proj.status != "esperando_anticipo" {
-            continue;
-        }
         let Some(ref proj_id) = proj.id else {
             continue;
         };

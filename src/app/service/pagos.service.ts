@@ -13,10 +13,14 @@ export interface Pago {
   clientId?: string | null;
   amount: number;
   currency: 'ARS' | 'USD';
+  contractCurrency?: 'ARS' | 'USD';
   exchangeRate?: number;
+  montoEquivalenteContrato?: number;
   concept: 'anticipo' | 'saldo' | 'total' | 'cuota' | 'otro';
   paymentMethod: 'transferencia' | 'usdt' | 'efectivo' | 'mercadopago';
   receiptNumber?: string;
+  fechaCobro?: string;
+  periodoMes?: string;
   notes?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -78,14 +82,16 @@ export class PagosService {
     );
   }
 
+  private readonly pagos$ = crearStreamDesdeBackend<Pago[]>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'pagos://actualizados',
+    comandoLista: 'listar_pagos_backend',
+    fallbackSinTauri: [],
+  });
+
   listenPagos(): Observable<Pago[]> {
-    return crearStreamDesdeBackend<Pago[]>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'pagos://actualizados',
-      comandoLista: 'listar_pagos_backend',
-      fallbackSinTauri: [],
-    });
+    return this.pagos$;
   }
 
   listarTodos(): Observable<Pago[]> {

@@ -1,4 +1,5 @@
-import { Component, inject, OnInit, OnDestroy, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule, DatePipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
@@ -11,7 +12,8 @@ import { MatDividerModule } from '@angular/material/divider';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
-import { Subscription } from 'rxjs';
+import { of } from 'rxjs';
+import { catchError, tap } from 'rxjs/operators';
 
 import { InformesTecnicosService, InformeTecnico } from '../../../service/informes-tecnicos.service';
 import { WhatsAppService } from '../../../service/whatsapp.service';
@@ -47,39 +49,26 @@ const ESTADOS_INFORME: Record<string, { label: string; color: string; icon: stri
   templateUrl: './informes.component.html',
   styleUrl: './informes.component.scss',
 })
-export class InformesComponent implements OnInit, OnDestroy {
+export class InformesComponent {
   private informesService = inject(InformesTecnicosService);
   private whatsappService = inject(WhatsAppService);
   private snackBar = inject(MatSnackBar);
   private router = inject(Router);
 
-  private sub?: Subscription;
-  informes = signal<InformeTecnico[]>([]);
   cargando = signal<boolean>(true);
-
-  displayedColumns: string[] = ['titulo', 'cliente', 'estado', 'fecha', 'acciones'];
-
-  ngOnInit(): void {
-    this.iniciarEscucha();
-  }
-
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
-  }
-
-  iniciarEscucha(): void {
-    this.cargando.set(true);
-    this.sub = this.informesService.listenInformes().subscribe({
-      next: (data) => {
-        this.informes.set(data);
-        this.cargando.set(false);
-      },
-      error: (err) => {
+  informes = toSignal(
+    this.informesService.listenInformes().pipe(
+      tap(() => this.cargando.set(false)),
+      catchError((err) => {
         console.error('Error al escuchar informes técnicos:', err);
         this.cargando.set(false);
-      },
-    });
-  }
+        return of([] as InformeTecnico[]);
+      })
+    ),
+    { initialValue: [] as InformeTecnico[] }
+  );
+
+  displayedColumns: string[] = ['titulo', 'cliente', 'estado', 'fecha', 'acciones'];
 
   getEstadoInfo(status: string) {
     return ESTADOS_INFORME[status] || { label: status, color: '#64748b', icon: 'info' };

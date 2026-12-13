@@ -6,7 +6,8 @@ use crate::core::flujo_plantillas::{
 };
 use crate::core::politica_acceso::{es_rol_transversal, tiene_permiso};
 use crate::database::firestore_rest::{
-    actualizar_campos, crear_documento, eliminar_documento, listar_coleccion,
+    actualizar_campos, consultar_igualdad, crear_documento, eliminar_documento, listar_coleccion,
+    obtener_documento,
 };
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, State};
@@ -60,13 +61,15 @@ pub async fn guardar_item_blacklist_backend(
 
     let payload = preparar_item_blacklist(&item)?;
     let doc_id = id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    let mut existing = false;
-    if let Some(ref eid) = doc_id {
-        let docs = listar_coleccion(&ctx.project_id, &ctx.id_token, COL_BLACKLIST)
+    let existing = if let Some(ref eid) = doc_id {
+        obtener_documento(&ctx.project_id, &ctx.id_token, COL_BLACKLIST, eid)
             .await
-            .unwrap_or_default();
-        existing = docs.iter().any(|d| d.get("id").and_then(|v| v.as_str()) == Some(eid));
-    }
+            .ok()
+            .flatten()
+            .is_some()
+    } else {
+        false
+    };
 
     let res = if existing {
         let eid = doc_id.unwrap_or_default();
@@ -122,13 +125,15 @@ pub async fn guardar_plantilla_propuesta_backend(
 
     let payload = preparar_plantilla_propuesta(&plantilla)?;
     let doc_id = id.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    let mut existing = false;
-    if let Some(ref eid) = doc_id {
-        let docs = listar_coleccion(&ctx.project_id, &ctx.id_token, COL_PLANTILLAS)
+    let existing = if let Some(ref eid) = doc_id {
+        obtener_documento(&ctx.project_id, &ctx.id_token, COL_PLANTILLAS, eid)
             .await
-            .unwrap_or_default();
-        existing = docs.iter().any(|d| d.get("id").and_then(|v| v.as_str()) == Some(eid));
-    }
+            .ok()
+            .flatten()
+            .is_some()
+    } else {
+        false
+    };
 
     let res = if existing {
         let eid = doc_id.unwrap_or_default();
@@ -170,15 +175,26 @@ pub async fn crear_propuesta_rapida_plantilla_backend(
         return Err("Solo Ventas o Dirección pueden emitir propuestas rápidas.".to_string());
     }
 
-    let docs = listar_coleccion(&ctx.project_id, &ctx.id_token, COL_PLANTILLAS)
+    let doc_por_id = obtener_documento(&ctx.project_id, &ctx.id_token, COL_PLANTILLAS, &plantilla_id)
         .await
-        .unwrap_or_default();
-    let plantilla = docs
-        .into_iter()
-        .find(|d| {
-            d.get("id").and_then(|v| v.as_str()) == Some(&plantilla_id)
-                || d.get("codigo").and_then(|v| v.as_str()) == Some(&plantilla_id)
-        })
+        .ok()
+        .flatten();
+    let doc_por_codigo = if doc_por_id.is_none() {
+        consultar_igualdad(
+            &ctx.project_id,
+            &ctx.id_token,
+            COL_PLANTILLAS,
+            "codigo",
+            &plantilla_id,
+        )
+        .await
+        .ok()
+        .and_then(|v| v.into_iter().next())
+    } else {
+        None
+    };
+    let plantilla = doc_por_id
+        .or(doc_por_codigo)
         .or_else(|| {
             catalogo_plantillas_propuesta_base()
                 .into_iter()

@@ -1,6 +1,6 @@
+use crate::core::generar_id_csprng;
 use crate::restaurar_ventana_principal;
 use crate::store_metadata::StoreMetadata;
-use rand::RngCore;
 use serde::Serialize;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -32,11 +32,23 @@ pub struct ExtensionBridgeState {
     pub active: bool,
 }
 
-/// Genera un token criptográfico aleatorio de 128 bits (32 caracteres hexadecimales) mediante CSPRNG.
-fn generar_token_csprng() -> String {
-    let mut bytes = [0u8; 16];
-    rand::rng().fill_bytes(&mut bytes);
-    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+/// Carga un token CSPRNG persistido o crea uno nuevo si todavía no existe en este equipo.
+fn cargar_o_crear_token(app: &AppHandle) -> String {
+    if let Some(ruta) = obtener_ruta_token(app) {
+        if let Ok(contenido) = fs::read_to_string(&ruta) {
+            let limpio = contenido.trim();
+            if limpio.len() >= 32 && limpio.chars().all(|c| c.is_ascii_hexdigit()) {
+                return limpio.to_string();
+            }
+        }
+        let nuevo = generar_id_csprng("", 16, false);
+        if let Some(parent) = ruta.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::write(&ruta, &nuevo);
+        return nuevo;
+    }
+    generar_id_csprng("", 16, false)
 }
 
 /// Obtiene la ruta donde se persiste localmente el token de emparejamiento de la extensión.
@@ -45,25 +57,6 @@ fn obtener_ruta_token(app: &AppHandle) -> Option<PathBuf> {
         .app_local_data_dir()
         .ok()
         .map(|dir| dir.join("extension_bridge_token.txt"))
-}
-
-/// Carga un token CSPRNG persistido o crea uno nuevo si todavía no existe en este equipo.
-fn cargar_o_crear_token(app: &AppHandle) -> String {
-    if let Some(ruta) = obtener_ruta_token(app) {
-        if let Ok(contenido) = fs::read_to_string(&ruta) {
-            let limpio = contenido.trim().to_string();
-            if limpio.len() >= 32 && limpio.chars().all(|c| c.is_ascii_hexdigit()) {
-                return limpio;
-            }
-        }
-        let nuevo = generar_token_csprng();
-        if let Some(parent) = ruta.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        let _ = fs::write(&ruta, &nuevo);
-        return nuevo;
-    }
-    generar_token_csprng()
 }
 
 /// Comparación en tiempo constante para validar el token de seguridad del puente local.
@@ -120,19 +113,18 @@ fn manejar_conexion(
         return;
     }
 
-    let parts: Vec<&str> = request_line.split_whitespace().collect();
-    if parts.len() < 2 {
+    let mut parts = request_line.split_whitespace();
+    let (Some(method), Some(path)) = (parts.next(), parts.next()) else {
         return;
-    }
-    let method = parts[0];
-    let path = parts[1];
+    };
 
     let mut content_length: usize = 0;
     let mut header_token: Option<String> = None;
     let mut origin: Option<String> = None;
+    let mut line = String::with_capacity(128);
 
     for _ in 0..64 {
-        let mut line = String::new();
+        line.clear();
         if reader.read_line(&mut line).is_err() {
             return;
         }
@@ -141,19 +133,14 @@ fn manejar_conexion(
             break;
         }
         if let Some((k, v)) = trimmed.split_once(':') {
-            let key = k.trim().to_ascii_lowercase();
-            let val = v.trim().to_string();
-            match key.as_str() {
-                "content-length" => {
-                    content_length = val.parse::<usize>().unwrap_or(0);
-                }
-                "x-wolftei-token" => {
-                    header_token = Some(val);
-                }
-                "origin" => {
-                    origin = Some(val);
-                }
-                _ => {}
+            let key = k.trim();
+            let val = v.trim();
+            if key.eq_ignore_ascii_case("content-length") {
+                content_length = val.parse::<usize>().unwrap_or(0);
+            } else if key.eq_ignore_ascii_case("x-wolftei-token") {
+                header_token = Some(val.to_string());
+            } else if key.eq_ignore_ascii_case("origin") {
+                origin = Some(val.to_string());
             }
         }
     }
@@ -176,9 +163,12 @@ fn manejar_conexion(
         return;
     }
 
-    let esperado = token_ref.lock().map(|g| g.clone()).unwrap_or_default();
     let recibido = header_token.as_deref().unwrap_or("");
-    if !tokens_iguales(recibido, &esperado) {
+    let token_valido = token_ref
+        .lock()
+        .map(|esperado| tokens_iguales(recibido, &esperado))
+        .unwrap_or(false);
+    if !token_valido {
         enviar_respuesta(
             &mut stream,
             "401 Unauthorized",
@@ -314,7 +304,7 @@ pub fn regenerate_extension_token(
     app: AppHandle,
     state: State<'_, ExtensionBridgeState>,
 ) -> Result<String, String> {
-    let nuevo = generar_token_csprng();
+    let nuevo = generar_id_csprng("", 16, false);
     if let Ok(mut guard) = state.token.lock() {
         *guard = nuevo.clone();
     }

@@ -1,5 +1,7 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, Location } from '@angular/common';
+import { Subscription } from 'rxjs';
 import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -53,6 +55,8 @@ export class DetalleClienteComponent implements OnInit {
   private whatsAppService = inject(WhatsAppService);
   private snackBar = inject(MatSnackBar);
   private dialog = inject(MatDialog);
+  private destroyRef = inject(DestroyRef);
+  private subPropuestas?: Subscription;
 
   cliente = signal<Cliente | null>(null);
   proyectos = signal<Proyecto[]>([]);
@@ -143,15 +147,22 @@ export class DetalleClienteComponent implements OnInit {
   }
 
   cargarPropuestas(clientId: string, clientName?: string) {
-    this.propuestasService.listenPropuestas().subscribe({
-      next: (props) => {
-        const delCliente = props.filter(
-          p => p.clientId === clientId || (clientName && p.clientPreviewName?.trim().toLowerCase() === clientName.trim().toLowerCase())
-        );
-        this.propuestas.set(delCliente);
-      },
-      error: (err) => console.warn('Error al cargar propuestas asociadas al cliente:', err)
-    });
+    this.subPropuestas?.unsubscribe();
+    const clientNameNorm = clientName?.trim().toLowerCase();
+    this.subPropuestas = this.propuestasService
+      .listenPropuestas()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (props) => {
+          const delCliente = props.filter(
+            (p) =>
+              p.clientId === clientId ||
+              (clientNameNorm && p.clientPreviewName?.trim().toLowerCase() === clientNameNorm)
+          );
+          this.propuestas.set(delCliente);
+        },
+        error: (err) => console.warn('Error al cargar propuestas asociadas al cliente:', err),
+      });
   }
 
   goBack() {

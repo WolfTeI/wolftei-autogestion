@@ -2,15 +2,8 @@ use crate::core::comercial_core::generar_token_propuesta;
 use crate::core::fecha_util::{ahora_iso_utc, sumar_dias_iso_utc};
 pub use crate::core::flujo_plantillas_base::catalogo_blacklist_base;
 use crate::core::flujo_plantillas_base::definiciones_plantillas_propuesta_base;
+use crate::core::str_trim;
 use serde_json::{json, Value};
-
-fn str_val(v: &Value, k: &str) -> String {
-    v.get(k)
-        .and_then(|x| x.as_str())
-        .map(str::trim)
-        .unwrap_or("")
-        .to_string()
-}
 
 fn slug_codigo(raw: &str, fallback: &str) -> String {
     let clean: String = raw
@@ -19,7 +12,7 @@ fn slug_codigo(raw: &str, fallback: &str) -> String {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
-    let trimmed = clean.trim_matches('_').to_string();
+    let trimmed = clean.trim_matches('_');
     if trimmed.is_empty() {
         fallback.to_string()
     } else {
@@ -37,24 +30,28 @@ pub fn catalogo_plantillas_propuesta_base() -> Vec<Value> {
 
 /// Valida y normaliza una regla de blacklist / costo de tercero editable.
 pub fn preparar_item_blacklist(input: &Value) -> Result<Value, String> {
-    let titulo = str_val(input, "titulo");
-    let regla = str_val(input, "reglaAlcance");
+    let titulo = str_trim(input, "titulo");
+    let regla = str_trim(input, "reglaAlcance");
     if titulo.len() < 4 || regla.len() < 4 {
         return Err("El título y la regla de alcance son obligatorios.".to_string());
     }
 
-    let tipo_raw = str_val(input, "tipoRegla");
-    let tipo = match tipo_raw.as_str() {
-        "bloqueado" | "costo_tercero" | "exclusion" => tipo_raw,
-        _ => "costo_tercero".to_string(),
+    let tipo = match str_trim(input, "tipoRegla") {
+        val @ ("bloqueado" | "costo_tercero" | "exclusion") => val,
+        _ => "costo_tercero",
     };
 
-    let codigo = slug_codigo(&str_val(input, "codigo"), &slug_codigo(&titulo, "REG_CUSTOM"));
-    let cat_raw = str_val(input, "categoria");
-    let categoria = if cat_raw.is_empty() { "General".to_string() } else { cat_raw };
-    let costo_raw = str_val(input, "costoAdicionalTipo");
+    let codigo_in = str_trim(input, "codigo");
+    let codigo = if codigo_in.is_empty() {
+        slug_codigo(titulo, "REG_CUSTOM")
+    } else {
+        slug_codigo(codigo_in, "REG_CUSTOM")
+    };
+    let cat_raw = str_trim(input, "categoria");
+    let categoria = if cat_raw.is_empty() { "General" } else { cat_raw };
+    let costo_raw = str_trim(input, "costoAdicionalTipo");
     let costo = if costo_raw.is_empty() {
-        "A cargo del cliente".to_string()
+        "A cargo del cliente"
     } else {
         costo_raw
     };
@@ -73,8 +70,8 @@ pub fn preparar_item_blacklist(input: &Value) -> Result<Value, String> {
 
 /// Valida y calcula horas y precio sugerido de una plantilla rápida de propuesta.
 pub fn preparar_plantilla_propuesta(input: &Value) -> Result<Value, String> {
-    let titulo = str_val(input, "titulo");
-    let plataforma = str_val(input, "plataforma");
+    let titulo = str_trim(input, "titulo");
+    let plataforma = str_trim(input, "plataforma");
     if titulo.len() < 4 || plataforma.is_empty() {
         return Err("La plantilla requiere título y plataforma.".to_string());
     }
@@ -82,15 +79,13 @@ pub fn preparar_plantilla_propuesta(input: &Value) -> Result<Value, String> {
     let modulos_raw = input
         .get("modulos")
         .and_then(|v| v.as_array())
+        .filter(|arr| !arr.is_empty())
         .ok_or_else(|| "La plantilla debe incluir al menos un módulo.".to_string())?;
-    if modulos_raw.is_empty() {
-        return Err("La plantilla debe incluir al menos un módulo.".to_string());
-    }
 
     let mut horas_totales = 0.0_f64;
-    let mut modulos_norm = Vec::new();
+    let mut modulos_norm = Vec::with_capacity(modulos_raw.len());
     for m in modulos_raw {
-        let name = str_val(m, "name");
+        let name = str_trim(m, "name");
         if name.is_empty() {
             return Err("Todos los módulos de la plantilla deben tener nombre.".to_string());
         }
@@ -101,7 +96,7 @@ pub fn preparar_plantilla_propuesta(input: &Value) -> Result<Value, String> {
         horas_totales += hrs;
         modulos_norm.push(json!({
             "name": name,
-            "description": str_val(m, "description"),
+            "description": str_trim(m, "description"),
             "horasEstimadas": hrs,
         }));
     }
@@ -116,10 +111,15 @@ pub fn preparar_plantilla_propuesta(input: &Value) -> Result<Value, String> {
         .unwrap_or(10.0)
         .clamp(0.0, 60.0);
     let precio_base = ((horas_totales * tarifa) * (1.0 + riesgo / 100.0)).round().max(1.0);
-    let codigo = slug_codigo(&str_val(input, "codigo"), &slug_codigo(&titulo, "TPL_CUSTOM"));
-    let p_terms = str_val(input, "paymentTerms");
+    let codigo_in = str_trim(input, "codigo");
+    let codigo = if codigo_in.is_empty() {
+        slug_codigo(titulo, "TPL_CUSTOM")
+    } else {
+        slug_codigo(codigo_in, "TPL_CUSTOM")
+    };
+    let p_terms = str_trim(input, "paymentTerms");
     let payment_terms = if p_terms.is_empty() {
-        "50% Seña al aprobar · 50% Contra Demo aprobada".to_string()
+        "50% Seña al aprobar · 50% Contra Demo aprobada"
     } else {
         p_terms
     };
@@ -128,14 +128,14 @@ pub fn preparar_plantilla_propuesta(input: &Value) -> Result<Value, String> {
         "codigo": codigo,
         "titulo": titulo.chars().take(160).collect::<String>(),
         "plataforma": plataforma,
-        "stackRecomendado": str_val(input, "stackRecomendado"),
-        "requerimientos": str_val(input, "requerimientos"),
+        "stackRecomendado": str_trim(input, "stackRecomendado"),
+        "requerimientos": str_trim(input, "requerimientos"),
         "modulos": modulos_norm,
         "horasTotales": horas_totales,
         "tarifaHoraBase": tarifa,
         "margenRiesgoPercent": riesgo,
         "precioBaseSugerido": precio_base,
-        "currency": if str_val(input, "currency") == "ARS" { "ARS" } else { "USD" },
+        "currency": if str_trim(input, "currency") == "ARS" { "ARS" } else { "USD" },
         "deliveryDays": input.get("deliveryDays").and_then(|v| v.as_i64()).unwrap_or(20).clamp(3, 180),
         "warrantyDays": input.get("warrantyDays").and_then(|v| v.as_i64()).unwrap_or(30).clamp(15, 365),
         "paymentTerms": payment_terms,
@@ -149,7 +149,7 @@ pub fn construir_propuesta_desde_plantilla(
     plantilla: &Value,
     input: &Value,
 ) -> Result<(Value, String), String> {
-    let client_name = str_val(input, "clientName");
+    let client_name = str_trim(input, "clientName");
     if client_name.is_empty() {
         return Err("El cliente es obligatorio para emitir la propuesta rápida.".to_string());
     }
@@ -180,45 +180,45 @@ pub fn construir_propuesta_desde_plantilla(
             arr.iter()
                 .map(|m| {
                     json!({
-                        "name": str_val(m, "name"),
-                        "description": str_val(m, "description"),
+                        "name": str_trim(m, "name"),
+                        "description": str_trim(m, "description"),
                     })
                 })
                 .collect()
         })
         .unwrap_or_default();
 
-    let t_input = str_val(input, "tituloProyecto");
+    let t_input = str_trim(input, "tituloProyecto");
     let titulo_final = if t_input.is_empty() {
-        str_val(plantilla, "titulo")
+        str_trim(plantilla, "titulo")
     } else {
         t_input
     };
 
     let payload = json!({
         "token": token,
-        "clientId": str_val(input, "clientId"),
+        "clientId": str_trim(input, "clientId"),
         "title": titulo_final,
         "clientPreviewName": client_name,
-        "clientPreviewEmail": str_val(input, "clientEmail"),
-        "objective": str_val(plantilla, "requerimientos"),
+        "clientPreviewEmail": str_trim(input, "clientEmail"),
+        "objective": str_trim(plantilla, "requerimientos"),
         "modules": modulos,
-        "techStack": str_val(plantilla, "stackRecomendado"),
-        "platform": str_val(plantilla, "plataforma"),
+        "techStack": str_trim(plantilla, "stackRecomendado"),
+        "platform": str_trim(plantilla, "plataforma"),
         "persistence": "Cloud Firestore + Backend WolfTeI",
         "phases": [
             { "label": "Configuración y Branding", "weeks": "1 semana" },
             { "label": "Puesta a Punto, QA y Demo", "weeks": "1-2 semanas" }
         ],
         "totalAmount": total_final,
-        "currency": if str_val(plantilla, "currency") == "ARS" { "ARS" } else { "USD" },
+        "currency": if str_trim(plantilla, "currency") == "ARS" { "ARS" } else { "USD" },
         "discountPercent": desc,
-        "discountReason": str_val(input, "motivoDescuento"),
-        "paymentTerms": str_val(plantilla, "paymentTerms"),
+        "discountReason": str_trim(input, "motivoDescuento"),
+        "paymentTerms": str_trim(plantilla, "paymentTerms"),
         "deliveryDays": delivery_days,
         "validDays": valid_days,
         "warrantyDays": warranty_days,
-        "plantillaCodigo": str_val(plantilla, "codigo"),
+        "plantillaCodigo": str_trim(plantilla, "codigo"),
         "costosTercerosExcluidos": input.get("costosTercerosExcluidos").cloned().unwrap_or_else(|| json!([])),
         "status": "enviado",
         "createdAt": ahora,

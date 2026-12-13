@@ -87,25 +87,23 @@ pub async fn actualizar_evento_calendario(
     let actualizado = aplicar_actualizacion_evento(&existente, patch, &ctx.usuario)?;
 
     let mut mapa = Map::new();
-    mapa.insert("titulo".into(), Value::String(actualizado.titulo.clone()));
-    mapa.insert("fecha".into(), Value::String(actualizado.fecha.clone()));
+    mapa.insert("titulo".into(), Value::String(actualizado.titulo));
+    mapa.insert("fecha".into(), Value::String(actualizado.fecha));
     mapa.insert(
         "hora".into(),
         actualizado
             .hora
-            .clone()
             .map(Value::String)
             .unwrap_or(Value::Null),
     );
     mapa.insert(
         "categoria".into(),
-        Value::String(actualizado.categoria.clone()),
+        Value::String(actualizado.categoria),
     );
     mapa.insert(
         "descripcion".into(),
         actualizado
             .descripcion
-            .clone()
             .map(Value::String)
             .unwrap_or(Value::Null),
     );
@@ -118,7 +116,7 @@ pub async fn actualizar_evento_calendario(
     if let Some(b) = actualizado.bloquea_agenda {
         mapa.insert("bloqueaAgenda".into(), Value::Bool(b));
     }
-    if let Some(u) = actualizado.updated_at.clone() {
+    if let Some(u) = actualizado.updated_at {
         mapa.insert("updatedAt".into(), Value::String(u));
     }
 

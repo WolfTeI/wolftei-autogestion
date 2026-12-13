@@ -833,3 +833,33 @@
   }
 }
 
+.orden-cobro-sub { font-size: 0.72rem; color: #eab308; margin-top: 2px; }
+.pending-orders-box { border: 1px solid rgba(234, 179, 8, 0.35); background: rgba(234, 179, 8, 0.04); }
+.pending-orders-list { display: flex; flex-direction: column; gap: 10px; }
+.pending-order-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 12px 14px; border-radius: 10px; background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(255,255,255,0.08);
+  .po-info { display: flex; flex-direction: column; gap: 3px;
+    .po-tag { align-self: flex-start; font-size: 0.68rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: rgba(168,85,247,0.2); color: #d8b4fe; &.retiro { background: rgba(234,179,8,0.22); color: #fde047; } }
+    small { color: #94a3b8; font-size: 0.78rem; }
+  }
+  .po-pay-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .po-select, .po-input { background: rgba(30,41,59,0.9); border: 1px solid rgba(255,255,255,0.14); color: #f8fafc; border-radius: 8px; padding: 7px 10px; font-size: 0.82rem; }
+}
+.period-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 14px 18px; border-radius: 14px; margin-bottom: 18px;
+  background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(234, 179, 8, 0.25);
+  .period-info { display: flex; align-items: center; gap: 12px;
+    mat-icon { color: #facc15; }
+    strong { display: block; font-size: 0.96rem; }
+    small { color: #94a3b8; font-size: 0.78rem; }
+  }
+  .period-select { min-width: 260px; }
+}
+.month-row { cursor: pointer; &:hover { background: rgba(255, 255, 255, 0.04); } &.selected-month { background: rgba(234, 179, 8, 0.09); border-left: 3px solid #eab308; } }
+.badge-destino.retiro { border-color: rgba(234, 179, 8, 0.4); color: #fde047; background: rgba(234, 179, 8, 0.12); }
+.text-green { color: #34d399; }
+.text-red { color: #f87171; }
+
+

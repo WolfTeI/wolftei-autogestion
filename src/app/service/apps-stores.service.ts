@@ -80,14 +80,16 @@ export class AppsStoresService {
   private authService = inject(AuthService);
   private ngZone = inject(NgZone);
 
+  private readonly apps$ = crearStreamDesdeBackend<AppStoreItem[]>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'apps_stores://actualizadas',
+    comandoLista: 'listar_apps_stores_backend',
+    fallbackSinTauri: [],
+  });
+
   listenApps(): Observable<AppStoreItem[]> {
-    return crearStreamDesdeBackend<AppStoreItem[]>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'apps_stores://actualizadas',
-      comandoLista: 'listar_apps_stores_backend',
-      fallbackSinTauri: [],
-    });
+    return this.apps$;
   }
 
   async fetchStoreMetadata(url: string): Promise<StoreMetadataPayload> {

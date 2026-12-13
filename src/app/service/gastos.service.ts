@@ -17,17 +17,24 @@ export type CategoriaGasto =
   | 'viaticos'
   | 'otro';
 
-export type TipoDestinoGasto = 'gasto_operativo' | 'inversion';
+export type TipoDestinoGasto = 'gasto_operativo' | 'inversion' | 'sueldo_honorario' | 'retiro_capital';
+export type EstadoPagoGasto = 'pendiente_pago' | 'pagado';
 
 export interface Gasto {
   id?: string;
   fecha: string;
+  periodoMes?: string;
   concepto: string;
   monto: number;
   currency: 'ARS' | 'USD';
   tipoCambio?: number;
   categoria: CategoriaGasto;
   tipoDestino: TipoDestinoGasto;
+  estadoPago?: EstadoPagoGasto;
+  fechaPago?: string | null;
+  beneficiario?: string | null;
+  origenArea?: string;
+  pagadoPorNombre?: string;
   metodoPago: 'tarjeta' | 'transferencia' | 'efectivo' | 'usdt' | 'mercadopago';
   comprobanteRef?: string;
   proyectoId?: string | null;
@@ -60,14 +67,16 @@ export class GastosService {
     );
   }
 
+  private readonly gastos$ = crearStreamDesdeBackend<Gasto[]>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'gastos://actualizados',
+    comandoLista: 'listar_gastos_backend',
+    fallbackSinTauri: [],
+  });
+
   listenGastos(): Observable<Gasto[]> {
-    return crearStreamDesdeBackend<Gasto[]>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'gastos://actualizados',
-      comandoLista: 'listar_gastos_backend',
-      fallbackSinTauri: [],
-    });
+    return this.gastos$;
   }
 
   eliminar(id: string): Observable<void> {
@@ -77,6 +86,22 @@ export class GastosService {
     return from(
       invocarBackend<void>(this.authService.sesionBackendLista$, 'eliminar_gasto_backend', {
         id,
+      })
+    );
+  }
+
+  /** Confirma el pago efectivo desde Tesorería sobre una orden emitida por RRHH Liquidaciones. */
+  confirmarPagoOrden(
+    id: string,
+    confirmacion: { metodoPago?: string; comprobanteRef?: string; fechaPago?: string }
+  ): Observable<Gasto> {
+    if (!esEntornoTauri()) {
+      return from(Promise.reject(new Error('Requiere aplicación de escritorio Tauri.')));
+    }
+    return from(
+      invocarBackend<Gasto>(this.authService.sesionBackendLista$, 'confirmar_pago_egreso_backend', {
+        id,
+        confirmacion,
       })
     );
   }

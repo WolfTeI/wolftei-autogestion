@@ -1,6 +1,5 @@
 use crate::database::firestore_codec::{
-    documento_firestore_a_json, json_a_documento_firestore, json_a_firestore_value,
-    validar_segmento_firestore,
+    documento_firestore_a_json, json_a_documento_firestore, validar_segmento_firestore,
 };
 use crate::database::firestore_http::{
     base_documents_url, crear_cliente_https, manejar_error_http, validar_url_firestore,
@@ -75,11 +74,10 @@ pub async fn listar_coleccion(
             .map_err(|e| format!("JSON inválido listando {}: {}", col, e))?;
 
         if let Some(docs) = payload.get("documents").and_then(|d| d.as_array()) {
-            for doc in docs {
-                if let Some((_, item)) = documento_firestore_a_json(doc) {
-                    salida.push(item);
-                }
-            }
+            salida.extend(
+                docs.iter()
+                    .filter_map(|doc| documento_firestore_a_json(doc).map(|(_, item)| item)),
+            );
         }
 
         page_token = payload
@@ -94,13 +92,14 @@ pub async fn listar_coleccion(
     Ok(salida)
 }
 
-/// Consulta documentos mediante `:runQuery` parametrizado (cero concatenación - OWASP A03).
-pub async fn consultar_igualdad(
+/// Consulta documentos mediante `:runQuery` parametrizado con límite explícito (OWASP A03).
+pub async fn consultar_igualdad_con_limite(
     project_id: &str,
     id_token: &str,
     coleccion: &str,
     campo: &str,
     valor: &str,
+    limite: u32,
 ) -> Result<Vec<Value>, String> {
     let base = base_documents_url(project_id)?;
     let col = validar_segmento_firestore(coleccion, "Colección")?;
@@ -113,15 +112,14 @@ pub async fn consultar_igualdad(
                 "fieldFilter": {
                     "field": { "fieldPath": campo },
                     "op": "EQUAL",
-                    "value": json_a_firestore_value(&Value::String(valor.to_string()))
+                    "value": { "stringValue": valor }
                 }
             },
-            "limit": 10
+            "limit": limite
         }
     });
 
-    let client = crear_cliente_https()?;
-    let resp = client
+    let resp = crear_cliente_https()?
         .post(url)
         .bearer_auth(id_token)
         .json(&body)
@@ -135,17 +133,24 @@ pub async fn consultar_igualdad(
         .await
         .map_err(|e| format!("JSON inválido en consulta Firestore: {}", e))?;
 
-    let mut salida = Vec::new();
-    if let Some(arr) = rows.as_array() {
-        for row in arr {
-            if let Some(doc) = row.get("document") {
-                if let Some((_, item)) = documento_firestore_a_json(doc) {
-                    salida.push(item);
-                }
-            }
-        }
-    }
-    Ok(salida)
+    Ok(rows
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row.get("document"))
+        .filter_map(|doc| documento_firestore_a_json(doc).map(|(_, item)| item))
+        .collect())
+}
+
+/// Consulta documentos mediante `:runQuery` parametrizado hasta 250 resultados (cero concatenación - OWASP A03).
+pub async fn consultar_igualdad(
+    project_id: &str,
+    id_token: &str,
+    coleccion: &str,
+    campo: &str,
+    valor: &str,
+) -> Result<Vec<Value>, String> {
+    consultar_igualdad_con_limite(project_id, id_token, coleccion, campo, valor, 250).await
 }
 
 /// Crea un nuevo documento en la colección con ID automático asignado por Firestore.

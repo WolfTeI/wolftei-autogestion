@@ -1,6 +1,6 @@
 import { Injectable, inject, NgZone } from '@angular/core';
 import { Observable, from, of } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { map, shareReplay } from 'rxjs/operators';
 import { AuthService } from './auth.service';
 import {
   crearStreamDesdeBackend,
@@ -61,17 +61,21 @@ export class FiscalService {
   private authService = inject(AuthService);
   private ngZone = inject(NgZone);
 
+  private readonly fiscalSettings$: Observable<FiscalSettings> = esEntornoTauri()
+    ? crearStreamDesdeBackend<FiscalSettings | null>({
+        sesionLista$: this.authService.sesionBackendLista$,
+        ngZone: this.ngZone,
+        eventoActualizacion: 'fiscal://actualizado',
+        comandoLista: 'obtener_fiscal_backend',
+        fallbackSinTauri: FISCAL_DEFAULTS,
+      }).pipe(
+        map((raw) => (raw ? { ...FISCAL_DEFAULTS, ...raw } : FISCAL_DEFAULTS)),
+        shareReplay({ bufferSize: 1, refCount: true })
+      )
+    : of(FISCAL_DEFAULTS);
+
   listenFiscalSettings(): Observable<FiscalSettings> {
-    if (!esEntornoTauri()) {
-      return of(FISCAL_DEFAULTS);
-    }
-    return crearStreamDesdeBackend<FiscalSettings | null>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'fiscal://actualizado',
-      comandoLista: 'obtener_fiscal_backend',
-      fallbackSinTauri: FISCAL_DEFAULTS,
-    }).pipe(map((raw) => (raw ? { ...FISCAL_DEFAULTS, ...raw } : FISCAL_DEFAULTS)));
+    return this.fiscalSettings$;
   }
 
   guardarConfiguracionFiscal(settings: Partial<FiscalSettings>): Observable<void> {

@@ -39,20 +39,20 @@ pub async fn listar_plantillas_legales_backend(
         .unwrap_or_default();
 
     for tpl in plantillas_vigentes_por_defecto() {
-        let val = serde_json::to_value(&tpl).unwrap_or_else(|_| json!({}));
         let existente_pos = items
             .iter()
             .position(|it| it.get("id").and_then(|v| v.as_str()) == Some(tpl.id.as_str()));
 
         match existente_pos {
             None => {
+                let val = serde_json::to_value(&tpl).unwrap_or_else(|_| json!({}));
                 // Best-effort hacia Firestore; aunque faltaran reglas desplegadas en la nube, devolvemos el catálogo oficial.
                 let _ = guardar_documento_id(&ctx.project_id, &ctx.id_token, COL_PLANTILLAS, &tpl.id, &val)
                     .await;
                 items.push(val);
             }
             Some(idx) => {
-                // Si la plantilla semilla nunca fue editada por un usuario y su versión es vieja (< v2.0), actualizarla
+                // Si la plantilla semilla nunca fue editada por un usuario y su versión es vieja, actualizarla (serialización diferida).
                 let editada_por_usuario = items[idx]
                     .get("actualizadoPorUid")
                     .and_then(|v| v.as_str())
@@ -63,6 +63,7 @@ pub async fn listar_plantillas_legales_backend(
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
                 if !editada_por_usuario && version_actual != tpl.version {
+                    let val = serde_json::to_value(&tpl).unwrap_or_else(|_| json!({}));
                     if guardar_documento_id(&ctx.project_id, &ctx.id_token, COL_PLANTILLAS, &tpl.id, &val)
                         .await
                         .is_ok()
@@ -109,6 +110,9 @@ pub async fn buscar_dossiers_legales_backend(
 ) -> Result<Vec<DossierLegalClienteDto>, String> {
     let ctx = exigir_permiso_legales(&state)?;
     let clientes = listar_coleccion(&ctx.project_id, &ctx.id_token, "clients").await?;
+    if clientes.is_empty() {
+        return Ok(Vec::new());
+    }
     let propuestas = listar_coleccion(&ctx.project_id, &ctx.id_token, "proposals")
         .await
         .unwrap_or_default();

@@ -1,14 +1,11 @@
 use crate::core::fecha_util::ahora_iso_utc;
+use crate::core::generar_id_csprng;
 use crate::models::clientes::{Cliente, ServicioMantenimiento};
-use rand::RngCore;
 use serde_json::Value;
 
 /// Genera un identificador único con entropía criptográfica CSPRNG para servicios recurrentes (OWASP A02).
 pub fn generar_id_soporte() -> String {
-    let mut bytes = [0u8; 6];
-    rand::rng().fill_bytes(&mut bytes);
-    let hex: String = bytes.iter().map(|b| format!("{:02x}", b)).collect();
-    format!("sop_{}", hex)
+    generar_id_csprng("sop_", 6, false)
 }
 
 /// Valida y normaliza un nuevo cliente antes de guardarlo en base de datos.

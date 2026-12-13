@@ -42,6 +42,70 @@ fn rechaza_montos_no_positivos_en_pagos_y_gastos() {
 
     let ok = preparar_nuevo_gasto(&json!({ "concepto": " Servidor VPS ", "monto": 45.5 })).unwrap();
     assert_eq!(ok["concepto"], "Servidor VPS");
+    assert_eq!(ok["estadoPago"], "pagado");
+
+    assert!(preparar_nuevo_gasto(&json!({
+        "concepto": "Algo",
+        "monto": 100,
+        "tipoDestino": "cualquiera"
+    }))
+    .is_err());
+
+    let orden = preparar_nuevo_gasto(&json!({
+        "concepto": "Retiro de Ganancias Socio",
+        "monto": 500,
+        "tipoDestino": "retiro_capital",
+        "estadoPago": "pendiente_pago",
+        "periodoMes": "2026-12",
+        "beneficiario": "Carlos Prost",
+        "origenArea": "RH_LIQ"
+    }))
+    .unwrap();
+    assert_eq!(orden["estadoPago"], "pendiente_pago");
+    assert_eq!(orden["tipoDestino"], "retiro_capital");
+    assert_eq!(orden["periodoMes"], "2026-12");
+
+    let confirmacion = preparar_confirmacion_pago_egreso(
+        &orden,
+        &json!({ "metodoPago": "usdt", "comprobanteRef": "TX-991" }),
+        "Tesorero WolfTeI",
+    )
+    .unwrap();
+    assert_eq!(confirmacion["estadoPago"], "pagado");
+    assert_eq!(confirmacion["comprobanteRef"], "TX-991");
+    assert!(preparar_confirmacion_pago_egreso(&confirmacion, &json!({}), "X").is_err());
+}
+
+#[test]
+fn prepara_pago_con_fecha_cobro_real_y_periodo() {
+    let p = preparar_nuevo_pago(&json!({
+        "amount": 750.0,
+        "currency": "USD",
+        "fechaCobro": "2026-11-18"
+    }))
+    .unwrap();
+    assert_eq!(p["fechaCobro"], "2026-11-18");
+    assert_eq!(p["periodoMes"], "2026-11");
+
+    // Exige cotización > 1 si pagan en ARS sobre contrato en USD
+    assert!(preparar_nuevo_pago(&json!({
+        "amount": 600000.0,
+        "currency": "ARS",
+        "contractCurrency": "USD",
+        "exchangeRate": 1.0
+    }))
+    .is_err());
+
+    let p_ars = preparar_nuevo_pago(&json!({
+        "amount": 600000.0,
+        "currency": "ARS",
+        "contractCurrency": "USD",
+        "exchangeRate": 1200.0,
+        "fechaCobro": "2026-12-05"
+    }))
+    .unwrap();
+    assert_eq!(p_ars["montoEquivalenteContrato"], 500.0);
+    assert_eq!(equivalente_en_moneda_contrato(500.0, "USD", "ARS", 1200.0), 600000.0);
 }
 
 #[test]

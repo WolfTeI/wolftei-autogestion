@@ -26,17 +26,16 @@ export function obtenerPlantillaLegalVigente(codigo: string): PlantillaLegalResu
   );
 }
 
-/** Reemplaza variables dinámicas (`{{CLAVE}}`) sobre el texto legal editado por Legales. */
+/** Reemplaza variables dinámicas (`{{CLAVE}}`) sobre el texto legal en una sola pasada. */
 export function interpolarVariablesLegales(
   texto: string,
   variables: Record<string, string | number | undefined | null>
 ): string {
-  let resultado = texto;
-  for (const [clave, valor] of Object.entries(variables)) {
-    const seguro = valor !== undefined && valor !== null ? String(valor) : '';
-    resultado = resultado.split(`{{${clave}}}`).join(seguro);
-  }
-  return resultado;
+  return texto.replace(/\{\{([^{}]+)\}\}/g, (coincidencia, clave: string) => {
+    if (!Object.prototype.hasOwnProperty.call(variables, clave)) return coincidencia;
+    const valor = variables[clave];
+    return valor !== undefined && valor !== null ? String(valor) : '';
+  });
 }
 
 /** Parsea bloques separados por doble salto de línea en pares título + contenido de cláusula. */

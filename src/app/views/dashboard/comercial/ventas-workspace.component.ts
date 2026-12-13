@@ -1,4 +1,5 @@
-import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule, CurrencyPipe, DatePipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -6,7 +7,7 @@ import { MatCardModule } from '@angular/material/card';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { combineLatest, of, Subscription } from 'rxjs';
+import { of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
 import { PropuestasService, Propuesta } from '../../../service/propuestas.service';
@@ -43,17 +44,19 @@ import { FlujoConfigComponent } from '../flujo/flujo-config.component';
   templateUrl: './ventas-workspace.component.html',
   styleUrl: './ventas-workspace.component.scss',
 })
-export class VentasWorkspaceComponent implements OnInit, OnDestroy {
+export class VentasWorkspaceComponent {
   private propuestasService = inject(PropuestasService);
   private clientesService = inject(ClientesService);
   private whatsappService = inject(WhatsAppService);
   private router = inject(Router);
   private snackBar = inject(MatSnackBar);
 
-  private sub?: Subscription;
-
-  propuestas = signal<Propuesta[]>([]);
-  clientes = signal<Cliente[]>([]);
+  propuestas = toSignal(this.propuestasService.listenPropuestas().pipe(catchError(() => of([] as Propuesta[]))), {
+    initialValue: [] as Propuesta[],
+  });
+  clientes = toSignal(this.clientesService.listenClientes().pipe(catchError(() => of([] as Cliente[]))), {
+    initialValue: [] as Cliente[],
+  });
 
   readonly enSeguimiento = computed<Propuesta[]>(() =>
     this.propuestas()
@@ -91,20 +94,6 @@ export class VentasWorkspaceComponent implements OnInit, OnDestroy {
       .filter((p) => p.currency === 'ARS')
       .reduce((acc, p) => acc + (Number(p.totalAmount) || 0), 0)
   );
-
-  ngOnInit(): void {
-    this.sub = combineLatest({
-      propuestas: this.propuestasService.listenPropuestas().pipe(catchError(() => of([]))),
-      clientes: this.clientesService.listenClientes().pipe(catchError(() => of([]))),
-    }).subscribe(({ propuestas, clientes }) => {
-      this.propuestas.set(propuestas);
-      this.clientes.set(clientes);
-    });
-  }
-
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
-  }
 
   copiarLinkPresupuesto(p: Propuesta): void {
     if (!p.token) {

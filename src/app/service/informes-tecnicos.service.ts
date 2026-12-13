@@ -47,15 +47,17 @@ export class InformesTecnicosService {
   private authService = inject(AuthService);
   private ngZone = inject(NgZone);
 
+  private readonly informes$ = crearStreamDesdeBackend<InformeTecnico[]>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'informes://actualizados',
+    comandoLista: 'listar_informes_backend',
+    fallbackSinTauri: [],
+    pollIntervalMs: 30000,
+  });
+
   listenInformes(): Observable<InformeTecnico[]> {
-    return crearStreamDesdeBackend<InformeTecnico[]>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'informes://actualizados',
-      comandoLista: 'listar_informes_backend',
-      fallbackSinTauri: [],
-      pollIntervalMs: 30000,
-    });
+    return this.informes$;
   }
 
   getInformes(): Observable<InformeTecnico[]> {

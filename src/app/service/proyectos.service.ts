@@ -89,16 +89,18 @@ export class ProyectosService {
   private authService = inject(AuthService);
   private ngZone = inject(NgZone);
 
-  /** Escucha la lista de proyectos actualizada tras cada evento IPC del backend Rust. */
+  private readonly proyectos$ = crearStreamDesdeBackend<Proyecto[]>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'proyectos://actualizados',
+    comandoLista: 'listar_proyectos_backend',
+    fallbackSinTauri: [],
+    pollIntervalMs: 30000,
+  });
+
+  /** Escucha la lista de proyectos actualizada compartiendo un único listener IPC y timer. */
   listenProyectos(): Observable<Proyecto[]> {
-    return crearStreamDesdeBackend<Proyecto[]>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'proyectos://actualizados',
-      comandoLista: 'listar_proyectos_backend',
-      fallbackSinTauri: [],
-      pollIntervalMs: 30000,
-    });
+    return this.proyectos$;
   }
 
   getProyectos(): Observable<Proyecto[]> {

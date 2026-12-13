@@ -61,14 +61,16 @@ export class OrganizacionService {
   private authService = inject(AuthService);
   private ngZone = inject(NgZone);
 
+  private readonly estructura$ = crearStreamDesdeBackend<EstructuraOrganizacionDto>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'organizacion://actualizada',
+    comandoLista: 'listar_estructura_organizacion',
+    fallbackSinTauri: { departamentos: [], areas: [], usuarios: [] },
+  });
+
   listenEstructura(): Observable<EstructuraOrganizacionDto> {
-    return crearStreamDesdeBackend<EstructuraOrganizacionDto>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'organizacion://actualizada',
-      comandoLista: 'listar_estructura_organizacion',
-      fallbackSinTauri: { departamentos: [], areas: [], usuarios: [] },
-    });
+    return this.estructura$;
   }
 
   guardarDepartamento(id: string, nombre: string, activo = true): Observable<void> {

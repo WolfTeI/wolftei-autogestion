@@ -1,12 +1,13 @@
 import {
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
-  OnDestroy,
   OnInit,
   signal,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
@@ -18,7 +19,6 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { Subscription } from 'rxjs';
 import { AuthService } from '../../../service/auth.service';
 import { StatusBarService } from '../../../service/status-bar.service';
 import {
@@ -52,14 +52,13 @@ import { RolUsuario, UsuarioSistema } from '../../../core/rbac/organizacion.mode
   templateUrl: './organizacion.component.html',
   styleUrl: './organizacion.component.scss',
 })
-export class OrganizacionComponent implements OnInit, OnDestroy {
+export class OrganizacionComponent implements OnInit {
   private fb = inject(FormBuilder);
   private orgService = inject(OrganizacionService);
   private snackBar = inject(MatSnackBar);
   private statusBar = inject(StatusBarService);
+  private destroyRef = inject(DestroyRef);
   authService = inject(AuthService);
-
-  private subOrg?: Subscription;
 
   cargando = signal<boolean>(true);
   guardandoUsuario = signal<boolean>(false);
@@ -127,21 +126,20 @@ export class OrganizacionComponent implements OnInit, OnDestroy {
       nombre: ['', [Validators.required, Validators.maxLength(80)]],
     });
 
-    this.subOrg = this.orgService.listenEstructura().subscribe({
-      next: (est) => {
-        this.departamentos.set(est.departamentos);
-        this.areas.set(est.areas);
-        this.usuarios.set(est.usuarios);
-        this.cargando.set(false);
-      },
-      error: () => {
-        this.cargando.set(false);
-      },
-    });
-  }
-
-  ngOnDestroy(): void {
-    this.subOrg?.unsubscribe();
+    this.orgService
+      .listenEstructura()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (est) => {
+          this.departamentos.set(est.departamentos);
+          this.areas.set(est.areas);
+          this.usuarios.set(est.usuarios);
+          this.cargando.set(false);
+        },
+        error: () => {
+          this.cargando.set(false);
+        },
+      });
   }
 
   alCambiarRol(role: RolUsuario): void {

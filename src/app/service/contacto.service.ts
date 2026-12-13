@@ -40,15 +40,17 @@ export class ContactoService {
     );
   }
 
+  private readonly messages$ = crearStreamDesdeBackend<Mail[]>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'contacto://actualizado',
+    comandoLista: 'listar_mensajes_backend',
+    fallbackSinTauri: [],
+    pollIntervalMs: 30000,
+  });
+
   listenMessages(): Observable<Mail[]> {
-    return crearStreamDesdeBackend<Mail[]>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'contacto://actualizado',
-      comandoLista: 'listar_mensajes_backend',
-      fallbackSinTauri: [],
-      pollIntervalMs: 30000,
-    });
+    return this.messages$;
   }
 
   getMessages(): Observable<Mail[]> {

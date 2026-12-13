@@ -1,4 +1,5 @@
-import { Component, effect, inject, NgZone, OnDestroy, OnInit, signal, computed } from '@angular/core';
+import { Component, DestroyRef, effect, inject, NgZone, OnInit, signal, computed } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, DatePipe } from '@angular/common';
 import { RouterModule, Router } from '@angular/router';
 import { MatCardModule } from '@angular/material/card';
@@ -10,7 +11,6 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
-import { Subscription } from 'rxjs';
 import { AuthService } from '../../../service/auth.service';
 import { ProyectosService, Proyecto } from '../../../service/proyectos.service';
 import { NotificationService } from '../../../service/notification.service';
@@ -70,7 +70,7 @@ export interface DiaCalendario {
   templateUrl: './calendario.component.html',
   styleUrl: './calendario.component.scss',
 })
-export class CalendarioComponent implements OnInit, OnDestroy {
+export class CalendarioComponent implements OnInit {
   private authService = inject(AuthService);
   private proyectosService = inject(ProyectosService);
   private calendarioService = inject(CalendarioService);
@@ -81,6 +81,7 @@ export class CalendarioComponent implements OnInit, OnDestroy {
   private dialog = inject(MatDialog);
   private ngZone = inject(NgZone);
   private statusBar = inject(StatusBarService);
+  private destroyRef = inject(DestroyRef);
 
   constructor() {
     effect(() => {
@@ -100,8 +101,6 @@ export class CalendarioComponent implements OnInit, OnDestroy {
     });
   }
 
-  private subProyectos?: Subscription;
-  private subEventos?: Subscription;
   private cacheFeriadosAnio = new Map<number, FeriadoFecha[]>();
 
   cargando = signal<boolean>(true);
@@ -166,13 +165,31 @@ export class CalendarioComponent implements OnInit, OnDestroy {
     if (diaInicioSemana === -1) diaInicioSemana = 6;
 
     const hoyStr = formatearFechaLocal(new Date());
-    const hitos = this.itemsFiltrados();
-    const feriados = this.feriadosActivos();
+    const hitosPorFecha = new Map<string, EventoCalendario[]>();
+    for (const h of this.itemsFiltrados()) {
+      let lista = hitosPorFecha.get(h.fecha);
+      if (!lista) {
+        lista = [];
+        hitosPorFecha.set(h.fecha, lista);
+      }
+      lista.push(h);
+    }
+
+    const feriadosPorFecha = new Map<string, FeriadoFecha[]>();
+    for (const f of this.feriadosActivos()) {
+      let lista = feriadosPorFecha.get(f.fecha);
+      if (!lista) {
+        lista = [];
+        feriadosPorFecha.set(f.fecha, lista);
+      }
+      lista.push(f);
+    }
+
     const dias: DiaCalendario[] = [];
 
     const armarDia = (fecha: Date, esMesActual: boolean, fStrOverride?: string): DiaCalendario => {
       const fStr = fStrOverride || formatearFechaLocal(fecha);
-      const feriadosDia = feriados.filter((f) => f.fecha === fStr);
+      const feriadosDia = feriadosPorFecha.get(fStr) ?? [];
       const esFeriadoNacional = feriadosDia.some((f) => f.tipo === 'feriado' || f.tipo === 'puente');
       return {
         fecha,
@@ -182,7 +199,7 @@ export class CalendarioComponent implements OnInit, OnDestroy {
         fechaStr: fStr,
         feriadosDia,
         esFeriadoNacional,
-        eventos: hitos.filter((h) => h.fecha === fStr),
+        eventos: hitosPorFecha.get(fStr) ?? [],
       };
     };
 
@@ -210,35 +227,34 @@ export class CalendarioComponent implements OnInit, OnDestroy {
     this.cargarFeriadosAnio(this.fechaVisualizada().getFullYear());
   }
 
-  ngOnDestroy(): void {
-    this.subProyectos?.unsubscribe();
-    this.subEventos?.unsubscribe();
-  }
-
   cargarDatos(): void {
     this.cargando.set(true);
-    this.subProyectos?.unsubscribe();
-    this.subEventos?.unsubscribe();
 
-    this.subProyectos = this.proyectosService.listenProyectos().subscribe({
-      next: (list) => {
-        this.ngZone.run(() => {
-          this.proyectos.set(list);
-          this.cargando.set(false);
-        });
-      },
-      error: (e) => {
-        console.error(e);
-        this.ngZone.run(() => this.cargando.set(false));
-      },
-    });
+    this.proyectosService
+      .listenProyectos()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (list) => {
+          this.ngZone.run(() => {
+            this.proyectos.set(list);
+            this.cargando.set(false);
+          });
+        },
+        error: (e) => {
+          console.error(e);
+          this.ngZone.run(() => this.cargando.set(false));
+        },
+      });
 
-    this.subEventos = this.calendarioService.listenEventosPropios().subscribe({
-      next: (evs) => {
-        this.ngZone.run(() => this.eventosPropios.set(evs));
-      },
-      error: (e) => console.warn('Sin eventos propios aún o sin permisos:', e),
-    });
+    this.calendarioService
+      .listenEventosPropios()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (evs) => {
+          this.ngZone.run(() => this.eventosPropios.set(evs));
+        },
+        error: (e) => console.warn('Sin eventos propios aún o sin permisos:', e),
+      });
   }
 
   async cargarFeriadosAnio(anio: number): Promise<void> {

@@ -127,17 +127,17 @@ pub async fn mover_tarea_desarrollo_backend(
 
     let mut mapa = Map::new();
     mapa.insert("area".into(), serde_json::to_value(mutada.area).unwrap_or(Value::Null));
-    mapa.insert("estado".into(), Value::String(mutada.estado.clone()));
+    mapa.insert("estado".into(), Value::String(mutada.estado));
     mapa.insert("tipo".into(), serde_json::to_value(mutada.tipo).unwrap_or(Value::Null));
     mapa.insert(
         "sprintId".into(),
-        mutada.sprint_id.clone().map(Value::String).unwrap_or(Value::Null),
+        mutada.sprint_id.map(Value::String).unwrap_or(Value::Null),
     );
-    if let Some(ref obs) = mutada.reporte_falla {
-        mapa.insert("reporteFalla".into(), Value::String(obs.clone()));
+    if let Some(obs) = mutada.reporte_falla {
+        mapa.insert("reporteFalla".into(), Value::String(obs));
     }
-    if let Some(ref u) = mutada.updated_at {
-        mapa.insert("updatedAt".into(), Value::String(u.clone()));
+    if let Some(u) = mutada.updated_at {
+        mapa.insert("updatedAt".into(), Value::String(u));
     }
 
     let guardado = actualizar_campos(

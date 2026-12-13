@@ -1,16 +1,13 @@
 use crate::core::fecha_util::{ahora_epoch_secs, ahora_iso_utc, epoch_secs_desde_iso};
+use crate::core::generar_id_csprng;
 use crate::models::proyectos::Proyecto;
-use rand::RngCore;
 use serde_json::{json, Value};
 
 const SEGUNDOS_24H: i64 = 24 * 60 * 60;
 
 /// Genera un token único de encuesta mediante CSPRNG (OWASP A02).
 pub fn generar_token_encuesta() -> String {
-    let mut bytes = [0u8; 6];
-    rand::rng().fill_bytes(&mut bytes);
-    let hex: String = bytes.iter().map(|b| format!("{:02x}", b)).collect();
-    format!("srv-{}", hex)
+    generar_id_csprng("srv-", 6, false)
 }
 
 /// Prepara un proyecto nuevo normalizando estado, fechas y removiendo `id` redundante.

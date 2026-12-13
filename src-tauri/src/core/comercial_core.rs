@@ -1,21 +1,15 @@
 use crate::core::fecha_util::{ahora_iso_utc, sumar_dias_iso_utc};
-use rand::RngCore;
+use crate::core::generar_id_csprng;
 use serde_json::{json, Value};
 
 /// Genera token CSPRNG único para visor comercial de propuesta (`wlf-XXXXXXXX`) (OWASP A02).
 pub fn generar_token_propuesta() -> String {
-    let mut bytes = [0u8; 4];
-    rand::rng().fill_bytes(&mut bytes);
-    let hex: String = bytes.iter().map(|b| format!("{:02x}", b)).collect();
-    format!("wlf-{}", hex)
+    generar_id_csprng("wlf-", 4, false)
 }
 
 /// Genera token CSPRNG único para visor de informe técnico (`inf-XXXXXXXXXXXX`) (OWASP A02).
 pub fn generar_token_informe() -> String {
-    let mut bytes = [0u8; 6];
-    rand::rng().fill_bytes(&mut bytes);
-    let hex: String = bytes.iter().map(|b| format!("{:02x}", b)).collect();
-    format!("inf-{}", hex)
+    generar_id_csprng("inf-", 6, false)
 }
 
 /// Normaliza una nueva propuesta comercial asignando token seguro y fecha de vencimiento.

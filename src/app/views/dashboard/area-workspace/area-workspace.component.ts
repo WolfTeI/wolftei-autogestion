@@ -1,8 +1,9 @@
-import { Component, computed, effect, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { map, Subscription } from 'rxjs';
+import { of } from 'rxjs';
+import { catchError, map } from 'rxjs/operators';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
@@ -67,13 +68,11 @@ import { AreaDesarrollo } from '../../../service/desarrollo.service';
   templateUrl: './area-workspace.component.html',
   styleUrl: './area-workspace.component.scss',
 })
-export class AreaWorkspaceComponent implements OnInit, OnDestroy {
+export class AreaWorkspaceComponent {
   private route = inject(ActivatedRoute);
   private proyectosService = inject(ProyectosService);
   public authService = inject(AuthService);
   public themeService = inject(ThemeService);
-
-  private subProyectos?: Subscription;
 
   private readonly routeParams = toSignal(
     this.route.paramMap.pipe(
@@ -112,7 +111,12 @@ export class AreaWorkspaceComponent implements OnInit, OnDestroy {
     }
   });
 
-  proyectos = signal<Proyecto[]>([]);
+  proyectos = toSignal(
+    this.authService.tieneAlgunPermiso(['proyectos:ver', 'proyectos:gestionar'])
+      ? this.proyectosService.listenProyectos().pipe(catchError(() => of([] as Proyecto[])))
+      : of([] as Proyecto[]),
+    { initialValue: [] as Proyecto[] }
+  );
   proyectoSeleccionadoId = signal<string>('');
   readonly proyectoSeleccionado = computed(() =>
     this.proyectos().find((p) => p.id === this.proyectoSeleccionadoId()) ?? null
@@ -125,18 +129,5 @@ export class AreaWorkspaceComponent implements OnInit, OnDestroy {
         this.proyectoSeleccionadoId.set(lista[0].id);
       }
     });
-  }
-
-  ngOnInit(): void {
-    if (this.authService.tieneAlgunPermiso(['proyectos:ver', 'proyectos:gestionar'])) {
-      this.subProyectos = this.proyectosService.listenProyectos().subscribe({
-        next: (lista) => this.proyectos.set(lista),
-        error: () => this.proyectos.set([]),
-      });
-    }
-  }
-
-  ngOnDestroy(): void {
-    this.subProyectos?.unsubscribe();
   }
 }

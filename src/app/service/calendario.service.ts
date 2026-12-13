@@ -35,15 +35,17 @@ export class CalendarioService {
   private authService = inject(AuthService);
   private ngZone = inject(NgZone);
 
-  /** Escucha en tiempo real los eventos visibles filtrados por privacidad/RBAC desde Rust. */
+  private readonly eventos$ = crearStreamDesdeBackend<EventoPropioCalendario[]>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'agenda://actualizada',
+    comandoLista: 'listar_eventos_calendario',
+    fallbackSinTauri: [],
+  });
+
+  /** Escucha en tiempo real los eventos visibles compartiendo un único listener IPC. */
   listenEventosPropios(): Observable<EventoPropioCalendario[]> {
-    return crearStreamDesdeBackend<EventoPropioCalendario[]>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'agenda://actualizada',
-      comandoLista: 'listar_eventos_calendario',
-      fallbackSinTauri: [],
-    });
+    return this.eventos$;
   }
 
   /** Escucha citas, revisiones y entregas vinculadas a un proyecto desde Rust. */

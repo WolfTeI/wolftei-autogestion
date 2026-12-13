@@ -1,4 +1,5 @@
 use crate::core::fecha_util::ahora_iso_utc;
+use crate::core::str_trim;
 use crate::models::flujo::{ReferenciaCostoTercero, RegistroBitacoraProyecto};
 use rand::RngCore;
 use serde_json::Value;
@@ -44,22 +45,14 @@ pub fn catalogo_costos_terceros_y_exclusiones() -> Vec<ReferenciaCostoTercero> {
     ]
 }
 
-fn str_campo(v: &Value, clave: &str) -> String {
-    v.get(clave)
-        .and_then(|x| x.as_str())
-        .map(str::trim)
-        .unwrap_or("")
-        .to_string()
-}
-
 /// Construye una entrada inmutable de bitácora / documentación de traspaso dentro del proyecto.
 pub fn construir_registro_bitacora(
     input: &Value,
     uid: &str,
     autor: &str,
 ) -> Result<RegistroBitacoraProyecto, String> {
-    let titulo = str_campo(input, "titulo");
-    let observaciones = str_campo(input, "observaciones");
+    let titulo = str_trim(input, "titulo");
+    let observaciones = str_trim(input, "observaciones");
     if titulo.is_empty() || observaciones.is_empty() {
         return Err("El título y las observaciones / documentación son obligatorios.".to_string());
     }
@@ -68,32 +61,22 @@ pub fn construir_registro_bitacora(
     rand::rng().fill_bytes(&mut bytes);
     let suf = u32::from_be_bytes(bytes) % 1_000_000;
 
+    let opt = |k: &str| match str_trim(input, k) {
+        "" => None,
+        s => Some(s.to_string()),
+    };
+
     Ok(RegistroBitacoraProyecto {
         id: format!("bit-{suf:06}"),
-        area_origen: {
-            let o = str_campo(input, "areaOrigen");
-            if o.is_empty() { "DES".to_string() } else { o }
-        },
-        area_destino: {
-            let d = str_campo(input, "areaDestino");
-            if d.is_empty() { "PROYECTO".to_string() } else { d }
-        },
+        area_origen: opt("areaOrigen").unwrap_or_else(|| "DES".to_string()),
+        area_destino: opt("areaDestino").unwrap_or_else(|| "PROYECTO".to_string()),
         autor_nombre: autor.to_string(),
         autor_uid: uid.to_string(),
-        tipo_movimiento: {
-            let t = str_campo(input, "tipoMovimiento");
-            if t.is_empty() { "traspaso".to_string() } else { t }
-        },
-        titulo,
-        observaciones,
-        link_demo: {
-            let l = str_campo(input, "linkDemo");
-            (!l.is_empty()).then_some(l)
-        },
-        estado_proyecto_resultante: {
-            let e = str_campo(input, "estadoProyectoResultante");
-            (!e.is_empty()).then_some(e)
-        },
+        tipo_movimiento: opt("tipoMovimiento").unwrap_or_else(|| "traspaso".to_string()),
+        titulo: titulo.to_string(),
+        observaciones: observaciones.to_string(),
+        link_demo: opt("linkDemo"),
+        estado_proyecto_resultante: opt("estadoProyectoResultante"),
         fecha_iso: ahora_iso_utc(),
     })
 }

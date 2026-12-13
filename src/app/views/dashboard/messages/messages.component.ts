@@ -1,4 +1,5 @@
-import { Component, inject, OnInit, OnDestroy, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { MatTableModule } from '@angular/material/table';
 import { MatButtonModule } from '@angular/material/button';
@@ -9,7 +10,6 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ContactoService, Mail } from '../../../service/contacto.service';
 import { DatePipe } from '@angular/common';
 import { MessageDetailDialogComponent } from './message-detail-dialog/message-detail-dialog.component';
-import { Subscription } from 'rxjs';
 
 @Component({
   selector: 'app-messages',
@@ -26,11 +26,11 @@ import { Subscription } from 'rxjs';
   templateUrl: './messages.component.html',
   styleUrl: './messages.component.scss',
 })
-export class MessagesComponent implements OnInit, OnDestroy {
+export class MessagesComponent implements OnInit {
   private contactoService = inject(ContactoService);
   private snackBar = inject(MatSnackBar);
   private dialog = inject(MatDialog);
-  private sub?: Subscription;
+  private destroyRef = inject(DestroyRef);
 
   /** Signal reactivo con el listado de mensajes en tiempo real */
   messages = signal<Mail[]>([]);
@@ -49,34 +49,35 @@ export class MessagesComponent implements OnInit, OnDestroy {
     this.iniciarEscuchaTiempoReal();
   }
 
-  ngOnDestroy() {
-    this.sub?.unsubscribe();
-  }
-
   /**
    * Conecta el listener en tiempo real de Firestore a través del Signal.
    */
   iniciarEscuchaTiempoReal() {
     this.cargando.set(true);
-    this.sub = this.contactoService.listenMessages().subscribe({
-      next: (data) => {
-        this.messages.set(data);
-        this.cargando.set(false);
-      },
-      error: (err) => {
-        console.error('Error en listener de mensajes:', err);
-        this.cargando.set(false);
-        this.snackBar.open('Error al sincronizar mensajes en tiempo real', 'Cerrar', { duration: 3000 });
-      },
-    });
+    this.contactoService
+      .listenMessages()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => {
+          this.messages.set(data);
+          this.cargando.set(false);
+        },
+        error: (err) => {
+          console.error('Error en listener de mensajes:', err);
+          this.cargando.set(false);
+          this.snackBar.open('Error al sincronizar mensajes en tiempo real', 'Cerrar', { duration: 3000 });
+        },
+      });
   }
 
   /**
-   * Recarga manual por si el usuario presiona el botón de refrescar.
+   * Recarga manual: el stream reactivo comparte la suscripción en vivo.
    */
   loadMessages() {
-    this.sub?.unsubscribe();
-    this.iniciarEscuchaTiempoReal();
+    this.contactoService.getMessages().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (data) => this.messages.set(data),
+      error: () => {},
+    });
   }
 
   viewMessage(message: Mail) {

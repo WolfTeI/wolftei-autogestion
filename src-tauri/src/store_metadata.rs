@@ -2,6 +2,7 @@ use regex::Regex;
 use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::OnceLock;
 use std::time::Duration;
 use url::Url;
 
@@ -34,6 +35,9 @@ pub struct StoreMetadata {
 
 /// Decodifica entidades HTML nominales, decimales (`&#...;`) y hexadecimales (`&#x...;`).
 fn decodificar_entidades_html(texto: &str) -> String {
+    static RE_HEX: OnceLock<Regex> = OnceLock::new();
+    static RE_DEC: OnceLock<Regex> = OnceLock::new();
+
     let mut salida = texto
         .replace("&amp;", "&")
         .replace("&quot;", "\"")
@@ -43,7 +47,8 @@ fn decodificar_entidades_html(texto: &str) -> String {
         .replace("&nbsp;", " ")
         .replace('\u{00A0}', " ");
 
-    if let Ok(re_hex) = Regex::new(r"&#x([0-9a-fA-F]+);") {
+    if salida.contains("&#") {
+        let re_hex = RE_HEX.get_or_init(|| Regex::new(r"&#x([0-9a-fA-F]+);").unwrap());
         salida = re_hex
             .replace_all(&salida, |caps: &regex::Captures| {
                 u32::from_str_radix(&caps[1], 16)
@@ -52,10 +57,9 @@ fn decodificar_entidades_html(texto: &str) -> String {
                     .map(|c| c.to_string())
                     .unwrap_or_default()
             })
-            .to_string();
-    }
+            .into_owned();
 
-    if let Ok(re_dec) = Regex::new(r"&#(\d+);") {
+        let re_dec = RE_DEC.get_or_init(|| Regex::new(r"&#(\d+);").unwrap());
         salida = re_dec
             .replace_all(&salida, |caps: &regex::Captures| {
                 caps[1]
@@ -65,7 +69,7 @@ fn decodificar_entidades_html(texto: &str) -> String {
                     .map(|c| c.to_string())
                     .unwrap_or_default()
             })
-            .to_string();
+            .into_owned();
     }
 
     salida.trim().to_string()
@@ -251,22 +255,25 @@ fn parsear_microsoft_store(html: &str, product_id: &str, url_original: &str) -> 
     )
     .or_else(|| extraer_regex(html, r#"(?is)<title>(.*?)</title>"#))
     {
-        let mut limpio = decodificar_entidades_html(&og_title);
+        let dec = decodificar_entidades_html(&og_title);
+        let lower = dec.to_ascii_lowercase();
+        let mut end = dec.len();
         for marcador in [
-            " | Microsoft Store",
-            " - Microsoft Store",
-            " - Free download",
-            ": Free download",
-            " - Official app",
-            " - Descarga",
+            " | microsoft store",
+            " - microsoft store",
+            " - free download",
+            ": free download",
+            " - official app",
+            " - descarga",
             ": descarga",
         ] {
-            if let Some(idx) = limpio.to_lowercase().find(&marcador.to_lowercase()) {
-                limpio = limpio[..idx].trim().to_string();
+            if let Some(idx) = lower[..end].find(marcador) {
+                end = idx;
             }
         }
+        let limpio = dec[..end].trim();
         if !limpio.is_empty() {
-            meta.nombre = Some(limpio);
+            meta.nombre = Some(limpio.to_string());
         }
     }
 

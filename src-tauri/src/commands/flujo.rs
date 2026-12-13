@@ -66,9 +66,9 @@ pub async fn crear_estimacion_ventas_backend(
     let autor = ctx
         .usuario
         .nombre_completo
-        .clone()
-        .unwrap_or_else(|| ctx.usuario.username.clone());
-    let payload = preparar_solicitud_estimacion(&input, &ctx.usuario.uid, &autor)?;
+        .as_deref()
+        .unwrap_or(&ctx.usuario.username);
+    let payload = preparar_solicitud_estimacion(&input, &ctx.usuario.uid, autor)?;
     let creado = crear_documento(&ctx.project_id, &ctx.id_token, COL_ESTIMACIONES, &payload).await?;
     let _ = app.emit(EVENTO_ESTIMACIONES, ());
     Ok(creado)
@@ -90,9 +90,9 @@ pub async fn cotizar_estimacion_arquitectura_backend(
     let autor = ctx
         .usuario
         .nombre_completo
-        .clone()
-        .unwrap_or_else(|| ctx.usuario.username.clone());
-    let patch = aplicar_cotizacion_arquitectura(&cotizacion, &ctx.usuario.uid, &autor)?;
+        .as_deref()
+        .unwrap_or(&ctx.usuario.username);
+    let patch = aplicar_cotizacion_arquitectura(&cotizacion, &ctx.usuario.uid, autor)?;
     actualizar_campos(&ctx.project_id, &ctx.id_token, COL_ESTIMACIONES, &id, &patch).await?;
     let _ = app.emit(EVENTO_ESTIMACIONES, ());
     Ok(patch)

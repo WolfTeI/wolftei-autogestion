@@ -1,4 +1,5 @@
-import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule, CurrencyPipe, DatePipe } from '@angular/common';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -10,7 +11,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { combineLatest, of, Subscription } from 'rxjs';
+import { of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
 import { ProyectosService, Proyecto } from '../../../service/proyectos.service';
@@ -67,7 +68,7 @@ const ESTADOS_PROYECTO_DIR = [
   templateUrl: './direccion-workspace.component.html',
   styleUrl: './direccion-workspace.component.scss',
 })
-export class DireccionWorkspaceComponent implements OnInit, OnDestroy {
+export class DireccionWorkspaceComponent {
   private proyectosService = inject(ProyectosService);
   private propuestasService = inject(PropuestasService);
   private pagosService = inject(PagosService);
@@ -79,20 +80,48 @@ export class DireccionWorkspaceComponent implements OnInit, OnDestroy {
   private fb = inject(FormBuilder);
   private snackBar = inject(MatSnackBar);
 
-  private sub?: Subscription;
-
   readonly estadosProyecto = ESTADOS_PROYECTO_DIR;
 
-  proyectos = signal<Proyecto[]>([]);
-  propuestas = signal<Propuesta[]>([]);
-  pagos = signal<Pago[]>([]);
-  gastos = signal<Gasto[]>([]);
-  estimaciones = signal<SolicitudEstimacion[]>([]);
-  blacklist = signal<ReferenciaCostoTercero[]>([]);
-  plantillasRapidas = signal<PlantillaPropuestaComercial[]>([]);
-  plantillasLegales = signal<PlantillaLegal[]>([]);
-  dossiersLegales = signal<DossierLegalClienteDto[]>([]);
-  estructura = signal<EstructuraOrganizacionDto>({ departamentos: [], areas: [], usuarios: [] });
+  proyectos = toSignal(this.proyectosService.listenProyectos().pipe(catchError(() => of([] as Proyecto[]))), {
+    initialValue: [] as Proyecto[],
+  });
+  propuestas = toSignal(this.propuestasService.listenPropuestas().pipe(catchError(() => of([] as Propuesta[]))), {
+    initialValue: [] as Propuesta[],
+  });
+  pagos = toSignal(this.pagosService.listenPagos().pipe(catchError(() => of([] as Pago[]))), {
+    initialValue: [] as Pago[],
+  });
+  gastos = toSignal(this.gastosService.listenGastos().pipe(catchError(() => of([] as Gasto[]))), {
+    initialValue: [] as Gasto[],
+  });
+  estimaciones = toSignal(
+    this.flujoService.listenEstimaciones().pipe(catchError(() => of([] as SolicitudEstimacion[]))),
+    { initialValue: [] as SolicitudEstimacion[] }
+  );
+  blacklist = toSignal(
+    this.flujoService.listenBlacklist().pipe(catchError(() => of([] as ReferenciaCostoTercero[]))),
+    { initialValue: [] as ReferenciaCostoTercero[] }
+  );
+  plantillasRapidas = toSignal(
+    this.flujoService
+      .listenPlantillasPropuesta()
+      .pipe(catchError(() => of([] as PlantillaPropuestaComercial[]))),
+    { initialValue: [] as PlantillaPropuestaComercial[] }
+  );
+  plantillasLegales = toSignal(
+    this.legalesService.listenPlantillas().pipe(catchError(() => of([] as PlantillaLegal[]))),
+    { initialValue: [] as PlantillaLegal[] }
+  );
+  dossiersLegales = toSignal(
+    this.legalesService.buscarDossiers('').pipe(catchError(() => of([] as DossierLegalClienteDto[]))),
+    { initialValue: [] as DossierLegalClienteDto[] }
+  );
+  estructura = toSignal(
+    this.orgService
+      .listenEstructura()
+      .pipe(catchError(() => of({ departamentos: [], areas: [], usuarios: [] } as EstructuraOrganizacionDto))),
+    { initialValue: { departamentos: [], areas: [], usuarios: [] } as EstructuraOrganizacionDto }
+  );
 
   filtroProyecto = signal<string>('');
   filtroEstado = signal<string>('todos');
@@ -152,38 +181,6 @@ export class DireccionWorkspaceComponent implements OnInit, OnDestroy {
   readonly usuariosActivosCount = computed(
     () => this.estructura().usuarios.filter((u) => u.activo).length
   );
-
-  ngOnInit(): void {
-    this.sub = combineLatest({
-      proyectos: this.proyectosService.listenProyectos().pipe(catchError(() => of([]))),
-      propuestas: this.propuestasService.listenPropuestas().pipe(catchError(() => of([]))),
-      pagos: this.pagosService.listenPagos().pipe(catchError(() => of([]))),
-      gastos: this.gastosService.listenGastos().pipe(catchError(() => of([]))),
-      estimaciones: this.flujoService.listenEstimaciones().pipe(catchError(() => of([]))),
-      blacklist: this.flujoService.listenBlacklist().pipe(catchError(() => of([]))),
-      plantillasRapidas: this.flujoService.listenPlantillasPropuesta().pipe(catchError(() => of([]))),
-      plantillasLegales: this.legalesService.listenPlantillas().pipe(catchError(() => of([]))),
-      dossiers: this.legalesService.buscarDossiers('').pipe(catchError(() => of([]))),
-      estructura: this.orgService
-        .listenEstructura()
-        .pipe(catchError(() => of({ departamentos: [], areas: [], usuarios: [] }))),
-    }).subscribe((res) => {
-      this.proyectos.set(res.proyectos);
-      this.propuestas.set(res.propuestas);
-      this.pagos.set(res.pagos);
-      this.gastos.set(res.gastos);
-      this.estimaciones.set(res.estimaciones);
-      this.blacklist.set(res.blacklist);
-      this.plantillasRapidas.set(res.plantillasRapidas);
-      this.plantillasLegales.set(res.plantillasLegales);
-      this.dossiersLegales.set(res.dossiers);
-      this.estructura.set(res.estructura);
-    });
-  }
-
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
-  }
 
   ultimoHitoBitacora(p: any): { areaOrigen: string; areaDestino: string; titulo: string; fechaIso: string } | null {
     const lista = Array.isArray(p?.bitacoraDocumentos) ? p.bitacoraDocumentos : [];

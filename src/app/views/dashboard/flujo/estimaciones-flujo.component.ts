@@ -1,4 +1,5 @@
-import { Component, computed, inject, Input, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, Input, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, CurrencyPipe, DatePipe } from '@angular/common';
 import { FormArray, FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
@@ -9,7 +10,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { combineLatest, of, Subscription } from 'rxjs';
+import { combineLatest, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
 import {
@@ -46,15 +47,14 @@ import { ClientesService, Cliente } from '../../../service/clientes.service';
   templateUrl: './estimaciones-flujo.component.html',
   styleUrl: './estimaciones-flujo.component.scss',
 })
-export class EstimacionesFlujoComponent implements OnInit, OnDestroy {
+export class EstimacionesFlujoComponent implements OnInit {
   @Input() modo: 'ventas' | 'arquitectura' = 'ventas';
 
   private flujoService = inject(FlujoService);
   private clientesService = inject(ClientesService);
   private fb = inject(FormBuilder);
   private snackBar = inject(MatSnackBar);
-
-  private sub?: Subscription;
+  private destroyRef = inject(DestroyRef);
 
   estimaciones = signal<SolicitudEstimacion[]>([]);
   clientes = signal<Cliente[]>([]);
@@ -142,27 +142,25 @@ export class EstimacionesFlujoComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    this.sub = combineLatest({
+    combineLatest({
       estimaciones: this.flujoService.listenEstimaciones().pipe(catchError(() => of([]))),
       clientes: this.clientesService.listenClientes().pipe(catchError(() => of([]))),
       catalogo: this.flujoService.listenBlacklist().pipe(catchError(() => of([]))),
-    }).subscribe(({ estimaciones, clientes, catalogo }) => {
-      this.estimaciones.set(estimaciones);
-      this.clientes.set(clientes);
-      this.catalogoTerceros.set(catalogo);
+    })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ estimaciones, clientes, catalogo }) => {
+        this.estimaciones.set(estimaciones);
+        this.clientes.set(clientes);
+        this.catalogoTerceros.set(catalogo);
 
-      if (!this.seleccionada()) {
-        const listaModo =
-          this.modo === 'arquitectura' ? this.pendientesArquitectura() : this.cotizadasParaVentas();
-        if (listaModo.length > 0) {
-          this.seleccionar(listaModo[0]);
+        if (!this.seleccionada()) {
+          const listaModo =
+            this.modo === 'arquitectura' ? this.pendientesArquitectura() : this.cotizadasParaVentas();
+          if (listaModo.length > 0) {
+            this.seleccionar(listaModo[0]);
+          }
         }
-      }
-    });
-  }
-
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
+      });
   }
 
   onClienteSeleccionado(clientId: string): void {

@@ -111,9 +111,9 @@ pub fn normalizar_usuario(uid: &str, email: Option<&str>, raw: &Value) -> Usuari
 }
 
 /// Devuelve los permisos base correspondientes a cada rol jerárquico y su alcance organizacional.
-fn permisos_base_contexto(usuario: &UsuarioSistema) -> Vec<&'static str> {
+fn permisos_base_contexto(usuario: &UsuarioSistema) -> &'static [&'static str] {
     match usuario.role {
-        RolUsuario::Admin => vec![
+        RolUsuario::Admin => &[
             "dashboard:ver",
             "mensajes:ver",
             "clientes:gestionar",
@@ -134,7 +134,7 @@ fn permisos_base_contexto(usuario: &UsuarioSistema) -> Vec<&'static str> {
             "usuarios:gestionar",
             "sistema:configurar",
         ],
-        RolUsuario::Director => vec![
+        RolUsuario::Director => &[
             "dashboard:ver",
             "mensajes:ver",
             "clientes:gestionar",
@@ -154,62 +154,110 @@ fn permisos_base_contexto(usuario: &UsuarioSistema) -> Vec<&'static str> {
             "organizacion:gestionar",
             "usuarios:gestionar",
         ],
-        RolUsuario::Ejecutivo => {
-            let mut perms = vec![
+        RolUsuario::Ejecutivo => match usuario.departamento_id.as_deref() {
+            Some("COM") => &[
                 "dashboard:ver",
                 "calendario:ver",
                 "calendario:publicar_area",
                 "historico:ver",
-            ];
-            match usuario.departamento_id.as_deref() {
-                Some("COM") => perms.extend([
-                    "mensajes:ver",
-                    "clientes:gestionar",
-                    "propuestas:gestionar",
-                    "apps_stores:gestionar",
-                    "proyectos:ver",
-                ]),
-                Some("DES") => perms.extend([
-                    "informes:gestionar",
-                    "proyectos:ver",
-                    "proyectos:gestionar",
-                    "apps_stores:gestionar",
-                ]),
-                Some("ADM") => perms.extend(["finanzas:ver_area", "clientes:gestionar"]),
-                Some("LEG") => perms.extend(["legales:gestionar", "historico:ver"]),
-                Some("RRHH") => perms.extend([
-                    "organizacion:gestionar",
-                    "usuarios:gestionar",
-                    "finanzas:ver_area",
-                ]),
-                _ => {}
+                "mensajes:ver",
+                "clientes:gestionar",
+                "propuestas:gestionar",
+                "apps_stores:gestionar",
+                "proyectos:ver",
+            ],
+            Some("DES") => &[
+                "dashboard:ver",
+                "calendario:ver",
+                "calendario:publicar_area",
+                "historico:ver",
+                "informes:gestionar",
+                "proyectos:ver",
+                "proyectos:gestionar",
+                "apps_stores:gestionar",
+            ],
+            Some("ADM") => &[
+                "dashboard:ver",
+                "calendario:ver",
+                "calendario:publicar_area",
+                "historico:ver",
+                "finanzas:ver_area",
+                "clientes:gestionar",
+            ],
+            Some("LEG") => &[
+                "dashboard:ver",
+                "calendario:ver",
+                "calendario:publicar_area",
+                "historico:ver",
+                "legales:gestionar",
+            ],
+            Some("RRHH") => &[
+                "dashboard:ver",
+                "calendario:ver",
+                "calendario:publicar_area",
+                "historico:ver",
+                "organizacion:gestionar",
+                "usuarios:gestionar",
+                "finanzas:ver_area",
+            ],
+            _ => &[
+                "dashboard:ver",
+                "calendario:ver",
+                "calendario:publicar_area",
+                "historico:ver",
+            ],
+        },
+        RolUsuario::Empleado => match usuario.area_id.as_deref() {
+            Some("COM_MKT") => &[
+                "dashboard:ver",
+                "calendario:ver",
+                "mensajes:ver",
+                "apps_stores:gestionar",
+                "clientes:gestionar",
+                "proyectos:ver",
+            ],
+            Some("COM_VTA") => &[
+                "dashboard:ver",
+                "calendario:ver",
+                "clientes:gestionar",
+                "propuestas:gestionar",
+            ],
+            Some("DES_ARQ") => &[
+                "dashboard:ver",
+                "calendario:ver",
+                "informes:gestionar",
+                "proyectos:ver",
+            ],
+            Some("DES_DEV") => &[
+                "dashboard:ver",
+                "calendario:ver",
+                "proyectos:ver",
+                "proyectos:gestionar",
+            ],
+            Some("DES_IMP") => &[
+                "dashboard:ver",
+                "calendario:ver",
+                "proyectos:ver",
+                "proyectos:gestionar",
+                "clientes:gestionar",
+            ],
+            Some("ADM_FAC") | Some("ADM_PAG") | Some("ADM_CON") | Some("RH_LIQ") => {
+                &["dashboard:ver", "calendario:ver", "finanzas:ver_area"]
             }
-            perms
-        }
-        RolUsuario::Empleado => {
-            let mut perms = vec!["dashboard:ver", "calendario:ver"];
-            match usuario.area_id.as_deref() {
-                Some("COM_MKT") => perms.extend([
-                    "mensajes:ver",
-                    "apps_stores:gestionar",
-                    "clientes:gestionar",
-                    "proyectos:ver",
-                ]),
-                Some("COM_VTA") => perms.extend(["clientes:gestionar", "propuestas:gestionar"]),
-                Some("DES_ARQ") => perms.extend(["informes:gestionar", "proyectos:ver"]),
-                Some("DES_DEV") => perms.extend(["proyectos:ver", "proyectos:gestionar"]),
-                Some("DES_IMP") => {
-                    perms.extend(["proyectos:ver", "proyectos:gestionar", "clientes:gestionar"])
-                }
-                Some("ADM_FAC") | Some("ADM_PAG") | Some("ADM_CON") | Some("RH_LIQ") => {
-                    perms.push("finanzas:ver_area")
-                }
-                Some("RH_SEL") => perms.extend(["organizacion:gestionar", "usuarios:gestionar"]),
-                Some("LEG_COMP") => perms.extend(["legales:gestionar", "historico:ver"]),
-                _ => {}
-            }
-            perms
-        }
+            Some("RH_SEL") => &[
+                "dashboard:ver",
+                "calendario:ver",
+                "organizacion:gestionar",
+                "usuarios:gestionar",
+            ],
+            Some("LEG_COMP") => &[
+                "dashboard:ver",
+                "calendario:ver",
+                "legales:gestionar",
+                "historico:ver",
+            ],
+            _ => &["dashboard:ver", "calendario:ver"],
+        },
     }
 }
 
@@ -220,8 +268,8 @@ pub fn obtener_permisos_efectivos(usuario: &UsuarioSistema) -> Vec<String> {
     }
 
     let mut set: HashSet<String> = permisos_base_contexto(usuario)
-        .into_iter()
-        .map(str::to_string)
+        .iter()
+        .map(|s| (*s).to_string())
         .collect();
 
     for extra in &usuario.permisos_extra {
@@ -241,11 +289,12 @@ pub fn es_rol_transversal(usuario: &UsuarioSistema) -> bool {
     usuario.activo && matches!(usuario.role, RolUsuario::Admin | RolUsuario::Director)
 }
 
-/// Verifica si el usuario activo cuenta con una capacidad específica.
+/// Verifica si el usuario activo cuenta con una capacidad específica sin alocar memoria.
 pub fn tiene_permiso(usuario: &UsuarioSistema, permiso: &str) -> bool {
-    obtener_permisos_efectivos(usuario)
-        .iter()
-        .any(|p| p == permiso)
+    usuario.activo
+        && !usuario.permisos_restringidos.iter().any(|r| r == permiso)
+        && (permisos_base_contexto(usuario).contains(&permiso)
+            || usuario.permisos_extra.iter().any(|e| e == permiso))
 }
 
 /// Regla jerárquica de acceso a un departamento completo.

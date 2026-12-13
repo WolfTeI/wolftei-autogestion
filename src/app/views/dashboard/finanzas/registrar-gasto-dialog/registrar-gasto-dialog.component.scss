@@ -75,6 +75,14 @@
           color: #60a5fa;
         }
       }
+
+      &.active-retiro {
+        border-color: #eab308;
+        background: rgba(234, 179, 8, 0.12);
+        .dest-title {
+          color: #facc15;
+        }
+      }
     }
   }
 

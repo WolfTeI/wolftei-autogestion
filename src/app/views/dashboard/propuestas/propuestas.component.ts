@@ -1,4 +1,5 @@
-import { Component, inject, OnInit, OnDestroy, signal } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, CurrencyPipe, DatePipe } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
@@ -10,7 +11,6 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
-import { Subscription } from 'rxjs';
 
 import { PropuestasService, Propuesta } from '../../../service/propuestas.service';
 import { WhatsAppService } from '../../../service/whatsapp.service';
@@ -48,7 +48,7 @@ const ESTADOS = [
   templateUrl: './propuestas.component.html',
   styleUrl: './propuestas.component.scss',
 })
-export class PropuestasComponent implements OnInit, OnDestroy {
+export class PropuestasComponent implements OnInit {
   private propuestasService = inject(PropuestasService);
   private proyectosService = inject(ProyectosService);
   private whatsappService = inject(WhatsAppService);
@@ -56,7 +56,7 @@ export class PropuestasComponent implements OnInit, OnDestroy {
   private dialog = inject(MatDialog);
   private router = inject(Router);
   private snackBar = inject(MatSnackBar);
-  private sub?: Subscription;
+  private destroyRef = inject(DestroyRef);
 
   cargando = signal(true);
   propuestas = signal<Propuesta[]>([]);
@@ -65,16 +65,25 @@ export class PropuestasComponent implements OnInit, OnDestroy {
   columnas = ['numero', 'cliente', 'monto', 'estado', 'fecha', 'acciones'];
   estadosValidos = ESTADOS;
 
-  /** Filtros de la barra superior con conteo dinámico */
+  /** Filtros de la barra superior con conteo dinámico en una sola pasada */
   get filtros() {
     const todos = this.propuestas();
-    const enNegociacion = todos.filter((p) => !p.status || p.status === 'borrador' || p.status === 'enviado' || p.status === 'visto');
-    const aceptadas = todos.filter((p) => p.status === 'aceptado' || p.status === 'en_desarrollo' || p.status === 'finalizado');
+    let enNegociacion = 0;
+    let aceptadas = 0;
+    const porEstado = new Map<string, number>();
+
+    for (const p of todos) {
+      const st = p.status;
+      if (!st || st === 'borrador' || st === 'enviado' || st === 'visto') enNegociacion++;
+      if (st === 'aceptado' || st === 'en_desarrollo' || st === 'finalizado') aceptadas++;
+      if (st) porEstado.set(st, (porEstado.get(st) ?? 0) + 1);
+    }
+
     return [
-      { value: 'activas', label: 'En Negociación', color: '#667eea', count: enNegociacion.length },
+      { value: 'activas', label: 'En Negociación', color: '#667eea', count: enNegociacion },
       ...ESTADOS.map((e) => ({
         ...e,
-        count: e.value === 'aceptado' ? aceptadas.length : todos.filter((p) => p.status === e.value).length,
+        count: e.value === 'aceptado' ? aceptadas : porEstado.get(e.value) ?? 0,
       })),
       { value: 'todos', label: 'Histórico Total', color: '#94a3b8', count: todos.length },
     ];
@@ -96,38 +105,36 @@ export class PropuestasComponent implements OnInit, OnDestroy {
     this.iniciarEscuchaTiempoReal();
   }
 
-  ngOnDestroy() {
-    this.sub?.unsubscribe();
-  }
-
   /** Carga y escucha el listado en tiempo real desde Firestore */
   iniciarEscuchaTiempoReal() {
     this.cargando.set(true);
-    this.sub = this.propuestasService.listenPropuestas().subscribe({
-      next: (data) => {
-        this.propuestas.set(data);
-        if (!this.primeraCargaRealizada) {
-          this.primeraCargaRealizada = true;
-          const hayActivas = data.some(
-            (p) => !p.status || p.status === 'borrador' || p.status === 'enviado' || p.status === 'visto'
-          );
-          if (!hayActivas && data.length > 0) {
-            this.filtroActivo = 'todos';
+    this.propuestasService
+      .listenPropuestas()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (data) => {
+          this.propuestas.set(data);
+          if (!this.primeraCargaRealizada) {
+            this.primeraCargaRealizada = true;
+            const hayActivas = data.some(
+              (p) => !p.status || p.status === 'borrador' || p.status === 'enviado' || p.status === 'visto'
+            );
+            if (!hayActivas && data.length > 0) {
+              this.filtroActivo = 'todos';
+            }
           }
-        }
-        this.cargando.set(false);
-      },
-      error: (err) => {
-        console.error('Error al escuchar propuestas en tiempo real:', err);
-        this.snackBar.open('Error al sincronizar propuestas', 'Cerrar', { duration: 3000 });
-        this.cargando.set(false);
-      },
-    });
+          this.cargando.set(false);
+        },
+        error: (err) => {
+          console.error('Error al escuchar propuestas en tiempo real:', err);
+          this.snackBar.open('Error al sincronizar propuestas', 'Cerrar', { duration: 3000 });
+          this.cargando.set(false);
+        },
+      });
   }
 
   cargarPropuestas() {
-    this.sub?.unsubscribe();
-    this.iniciarEscuchaTiempoReal();
+    // Stream reactivo compartido ya sincronizado por IPC.
   }
 
   setFiltro(valor: string) {

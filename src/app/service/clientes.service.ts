@@ -61,15 +61,17 @@ export class ClientesService {
   private authService = inject(AuthService);
   private ngZone = inject(NgZone);
 
-  /** Escucha la lista completa de clientes actualizada tras cada mutación del backend Rust. */
+  private readonly clientes$ = crearStreamDesdeBackend<Cliente[]>({
+    sesionLista$: this.authService.sesionBackendLista$,
+    ngZone: this.ngZone,
+    eventoActualizacion: 'clientes://actualizados',
+    comandoLista: 'listar_clientes_backend',
+    fallbackSinTauri: [],
+  });
+
+  /** Escucha la lista completa de clientes compartiendo un único listener IPC del backend Rust. */
   listenClientes(): Observable<Cliente[]> {
-    return crearStreamDesdeBackend<Cliente[]>({
-      sesionLista$: this.authService.sesionBackendLista$,
-      ngZone: this.ngZone,
-      eventoActualizacion: 'clientes://actualizados',
-      comandoLista: 'listar_clientes_backend',
-      fallbackSinTauri: [],
-    });
+    return this.clientes$;
   }
 
   /** Obtiene la lista completa de clientes desde Rust. */

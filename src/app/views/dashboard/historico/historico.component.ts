@@ -1,4 +1,5 @@
-import { Component, inject, OnInit, OnDestroy, signal, computed, ChangeDetectorRef } from '@angular/core';
+import { Component, inject, OnInit, signal, computed } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule, CurrencyPipe, DatePipe } from '@angular/common';
 import { Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -13,8 +14,8 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
-import { combineLatest, of, Subscription } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { of } from 'rxjs';
+import { catchError, tap } from 'rxjs/operators';
 
 import { ProyectosService, Proyecto } from '../../../service/proyectos.service';
 import { ClientesService, Cliente } from '../../../service/clientes.service';
@@ -57,7 +58,7 @@ export interface ProyectoHistoricoView extends Proyecto {
   templateUrl: './historico.component.html',
   styleUrl: './historico.component.scss',
 })
-export class HistoricoComponent implements OnInit, OnDestroy {
+export class HistoricoComponent implements OnInit {
   private proyectosService = inject(ProyectosService);
   private clientesService = inject(ClientesService);
   private propuestasService = inject(PropuestasService);
@@ -66,15 +67,27 @@ export class HistoricoComponent implements OnInit, OnDestroy {
   private snackBar = inject(MatSnackBar);
   private dialog = inject(MatDialog);
   private router = inject(Router);
-  private cdr = inject(ChangeDetectorRef);
-
-  private sub?: Subscription;
 
   cargando = signal<boolean>(true);
-  proyectos = signal<Proyecto[]>([]);
-  clientes = signal<Cliente[]>([]);
-  propuestas = signal<Propuesta[]>([]);
-  pagos = signal<Pago[]>([]);
+  proyectos = toSignal(
+    this.proyectosService.listenProyectos().pipe(
+      tap(() => this.cargando.set(false)),
+      catchError(() => {
+        this.cargando.set(false);
+        return of([] as Proyecto[]);
+      })
+    ),
+    { initialValue: [] as Proyecto[] }
+  );
+  clientes = toSignal(this.clientesService.listenClientes().pipe(catchError(() => of([] as Cliente[]))), {
+    initialValue: [] as Cliente[],
+  });
+  propuestas = toSignal(this.propuestasService.listenPropuestas().pipe(catchError(() => of([] as Propuesta[]))), {
+    initialValue: [] as Propuesta[],
+  });
+  pagos = toSignal(this.pagosService.listenPagos().pipe(catchError(() => of([] as Pago[]))), {
+    initialValue: [] as Pago[],
+  });
 
   busqueda = signal<string>('');
   columnas = ['fecha', 'proyecto', 'cliente', 'inversion', 'resena', 'garantia', 'acciones'];
@@ -133,35 +146,7 @@ export class HistoricoComponent implements OnInit, OnDestroy {
   });
 
   ngOnInit(): void {
-    this.iniciarEscucha();
     this.proyectosService.sincronizarVitrinaPublica();
-  }
-
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
-  }
-
-  iniciarEscucha(): void {
-    this.cargando.set(true);
-    this.sub = combineLatest({
-      proyectos: this.proyectosService.listenProyectos().pipe(catchError(() => of([]))),
-      clientes: this.clientesService.listenClientes().pipe(catchError(() => of([]))),
-      propuestas: this.propuestasService.listenPropuestas().pipe(catchError(() => of([]))),
-      pagos: this.pagosService.listenPagos().pipe(catchError(() => of([]))),
-    }).subscribe({
-      next: (data) => {
-        this.proyectos.set(data.proyectos);
-        this.clientes.set(data.clientes);
-        this.propuestas.set(data.propuestas);
-        this.pagos.set(data.pagos);
-        this.cargando.set(false);
-        this.cdr.detectChanges();
-      },
-      error: (err) => {
-        console.error('Error al escuchar archivo histórico:', err);
-        this.cargando.set(false);
-      },
-    });
   }
 
   abrirExpediente(p: ProyectoHistoricoView): void {
@@ -193,12 +178,7 @@ export class HistoricoComponent implements OnInit, OnDestroy {
 
     dialogRef.afterClosed().subscribe((res: Cliente | null) => {
       if (res) {
-        p.cliente = res;
-        p.clientName = res.name;
-        p.clientPhone = res.phone;
-        p.clientTaxId = res.taxId;
-        p.clientEmail = res.email;
-        this.proyectos.update(list => [...list]);
+        this.snackBar.open('Cliente actualizado en ficha histórica.', 'OK', { duration: 2500 });
       }
     });
   }

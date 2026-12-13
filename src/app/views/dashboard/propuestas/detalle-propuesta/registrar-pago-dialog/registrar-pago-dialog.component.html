@@ -39,8 +39,11 @@
       </div>
       <div class="calc-arrow">→</div>
       <div class="calc-item highlight">
-        <span class="calc-label">Cobro Actual ({{ porcentajeCalculado }}%)</span>
-        <span class="calc-val">{{ currentAmount | currency: data.currency : 'symbol' : '1.0-0' }} {{ data.currency }}</span>
+        <span class="calc-label">Cobro ({{ porcentajeCalculado }}%)</span>
+        <span class="calc-val">{{ currentAmount | currency: currentCurrency : 'symbol' : '1.0-0' }} {{ currentCurrency }}</span>
+        @if (esMonedaDistinta) {
+          <small style="font-size: 0.72rem; color: #38bdf8;">≈ {{ montoEquivalenteEnContrato | currency: data.currency : 'symbol' : '1.0-2' }} {{ data.currency }}</small>
+        }
       </div>
       <div class="calc-arrow">=</div>
       <div class="calc-item remainder">
@@ -51,6 +54,16 @@
 
     <form [formGroup]="form" (ngSubmit)="guardar()" class="pago-form" id="pagoForm">
       
+      @if (esMonedaDistinta && cotizaciones.length > 0) {
+        <div class="preset-buttons" style="margin-bottom: 10px;">
+          @for (cot of cotizaciones; track cot.casa) {
+            <button type="button" mat-stroked-button (click)="aplicarCotizacionRapida(cot.venta)">
+              {{ cot.nombre }}: ${{ cot.venta | number:'1.0-0' }}
+            </button>
+          }
+        </div>
+      }
+
       <div class="form-row two-cols">
         <mat-form-field appearance="outline">
           <mat-label>Monto a Registrar</mat-label>
@@ -69,6 +82,16 @@
           </mat-select>
         </mat-form-field>
       </div>
+
+      @if (esMonedaDistinta && cotizaciones.length > 0) {
+        <div class="preset-buttons" style="margin-bottom: 10px;">
+          @for (cot of cotizaciones; track cot.casa) {
+            <button type="button" mat-stroked-button (click)="aplicarCotizacionRapida(cot.venta)">
+              {{ cot.nombre }}: ${{ cot.venta | number:'1.0-0' }}
+            </button>
+          }
+        </div>
+      }
 
       <div class="form-row two-cols">
         <mat-form-field appearance="outline">
@@ -93,7 +116,26 @@
         </mat-form-field>
       </div>
 
+      <div class="form-row">
+        <mat-form-field appearance="outline" class="col-full">
+          <mat-label>Fecha Real del Cobro*</mat-label>
+          <input matInput type="date" formControlName="fechaCobro" />
+          <mat-icon matPrefix>event</mat-icon>
+        </mat-form-field>
+      </div>
+
+      @if (esMonedaDistinta && cotizaciones.length > 0) {
+        <div class="preset-buttons" style="margin-bottom: 10px;">
+          @for (cot of cotizaciones; track cot.casa) {
+            <button type="button" mat-stroked-button (click)="aplicarCotizacionRapida(cot.venta)">
+              {{ cot.nombre }}: ${{ cot.venta | number:'1.0-0' }}
+            </button>
+          }
+        </div>
+      }
+
       <div class="form-row two-cols">
+
         <mat-form-field appearance="outline">
           <mat-label>Tipo de Cambio / Cotización Dólar</mat-label>
           <input matInput type="number" formControlName="exchangeRate" min="1">

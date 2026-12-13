@@ -1,21 +1,21 @@
 import {
   Component,
+  DestroyRef,
   EventEmitter,
   inject,
   NgZone,
-  OnDestroy,
   OnInit,
   Output,
   signal,
   computed,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, DatePipe } from '@angular/common';
 import { Router } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog } from '@angular/material/dialog';
-import { Subscription } from 'rxjs';
 import {
   NotificationService,
   NotificacionInterna,
@@ -64,7 +64,7 @@ interface MiniDia {
   templateUrl: './agenda-notifications-panel.component.html',
   styleUrl: './agenda-notifications-panel.component.scss',
 })
-export class AgendaNotificationsPanelComponent implements OnInit, OnDestroy {
+export class AgendaNotificationsPanelComponent implements OnInit {
   @Output() cerrarPanel = new EventEmitter<void>();
 
   notificationService = inject(NotificationService);
@@ -74,9 +74,8 @@ export class AgendaNotificationsPanelComponent implements OnInit, OnDestroy {
   private router = inject(Router);
   private dialog = inject(MatDialog);
   private ngZone = inject(NgZone);
+  private destroyRef = inject(DestroyRef);
 
-  private subProyectos?: Subscription;
-  private subEventos?: Subscription;
   private cacheFeriados = new Map<number, FeriadoFecha[]>();
 
   calendarioExpandido = signal<boolean>(true);
@@ -200,20 +199,21 @@ export class AgendaNotificationsPanelComponent implements OnInit, OnDestroy {
     this.notificationService.marcarTodasLeidas();
     this.cargarFeriados(this.mesVisualizado().getFullYear());
 
-    this.subProyectos = this.proyectosService.listenProyectos().subscribe({
-      next: (list) => this.ngZone.run(() => this.proyectos.set(list)),
-      error: () => {},
-    });
+    this.proyectosService
+      .listenProyectos()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (list) => this.ngZone.run(() => this.proyectos.set(list)),
+        error: () => {},
+      });
 
-    this.subEventos = this.calendarioService.listenEventosPropios().subscribe({
-      next: (evs) => this.ngZone.run(() => this.eventosPropios.set(evs)),
-      error: () => {},
-    });
-  }
-
-  ngOnDestroy(): void {
-    this.subProyectos?.unsubscribe();
-    this.subEventos?.unsubscribe();
+    this.calendarioService
+      .listenEventosPropios()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (evs) => this.ngZone.run(() => this.eventosPropios.set(evs)),
+        error: () => {},
+      });
   }
 
   private async cargarFeriados(anio: number): Promise<void> {

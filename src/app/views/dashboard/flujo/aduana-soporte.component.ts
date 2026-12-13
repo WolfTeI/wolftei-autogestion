@@ -1,4 +1,5 @@
-import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -9,7 +10,6 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { Subscription } from 'rxjs';
 
 import { ProyectosService, Proyecto } from '../../../service/proyectos.service';
 import { FlujoService } from '../../../service/flujo.service';
@@ -39,14 +39,13 @@ import { FlujoService } from '../../../service/flujo.service';
   templateUrl: './aduana-soporte.component.html',
   styleUrl: './aduana-soporte.component.scss',
 })
-export class AduanaSoporteComponent implements OnInit, OnDestroy {
+export class AduanaSoporteComponent implements OnInit {
   private proyectosService = inject(ProyectosService);
   private flujoService = inject(FlujoService);
   private fb = inject(FormBuilder);
   private snackBar = inject(MatSnackBar);
   private router = inject(Router);
-
-  private sub?: Subscription;
+  private destroyRef = inject(DestroyRef);
 
   proyectos = signal<Proyecto[]>([]);
   proyectoIdSel = signal<string>('');
@@ -78,19 +77,18 @@ export class AduanaSoporteComponent implements OnInit, OnDestroy {
   });
 
   ngOnInit(): void {
-    this.sub = this.proyectosService.listenProyectos().subscribe({
-      next: (lista) => {
-        this.proyectos.set(lista);
-        if (lista.length > 0 && !this.proyectoIdSel() && lista[0].id) {
-          this.proyectoIdSel.set(lista[0].id);
-        }
-      },
-      error: () => this.proyectos.set([]),
-    });
-  }
-
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
+    this.proyectosService
+      .listenProyectos()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (lista) => {
+          this.proyectos.set(lista);
+          if (lista.length > 0 && !this.proyectoIdSel() && lista[0].id) {
+            this.proyectoIdSel.set(lista[0].id);
+          }
+        },
+        error: () => this.proyectos.set([]),
+      });
   }
 
   abrirExpediente(): void {

@@ -1,4 +1,5 @@
-import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -12,7 +13,6 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
-import { Subscription } from 'rxjs';
 import {
   CategoriaPlantillaLegal,
   DossierLegalClienteDto,
@@ -72,13 +72,12 @@ interface GrupoPlantillas {
   templateUrl: './legales-workspace.component.html',
   styleUrl: './legales-workspace.component.scss',
 })
-export class LegalesWorkspaceComponent implements OnInit, OnDestroy {
+export class LegalesWorkspaceComponent implements OnInit {
   private legalesService = inject(LegalesService);
   private fb = inject(FormBuilder);
   private snackBar = inject(MatSnackBar);
   private dialog = inject(MatDialog);
-
-  private subPlantillas?: Subscription;
+  private destroyRef = inject(DestroyRef);
 
   // ── Estado Buscador Probatorio por Cliente ──
   filtroCliente = signal<string>('');
@@ -145,11 +144,19 @@ export class LegalesWorkspaceComponent implements OnInit, OnDestroy {
 
   readonly resumenEstados = computed(() => {
     const lista = this.dossiers();
+    let web = 0;
+    let presenciales = 0;
+    let reclamos = 0;
+    for (const c of lista) {
+      web += c.totalWeb;
+      presenciales += c.totalPresenciales;
+      if (c.tieneReclamoAbierto) reclamos++;
+    }
     return {
       clientes: lista.length,
-      web: lista.reduce((a, c) => a + c.totalWeb, 0),
-      presenciales: lista.reduce((a, c) => a + c.totalPresenciales, 0),
-      reclamos: lista.filter((c) => c.tieneReclamoAbierto).length,
+      web,
+      presenciales,
+      reclamos,
     };
   });
 
@@ -177,21 +184,20 @@ export class LegalesWorkspaceComponent implements OnInit, OnDestroy {
   });
 
   ngOnInit(): void {
-    this.subPlantillas = this.legalesService.listenPlantillas().subscribe({
-      next: (lista) => {
-        this.plantillas.set(lista);
-        if (lista.length > 0 && !this.plantillaActivaId()) {
-          this.seleccionarPlantilla(lista[0]);
-        }
-      },
-      error: () => this.plantillas.set([]),
-    });
+    this.legalesService
+      .listenPlantillas()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (lista) => {
+          this.plantillas.set(lista);
+          if (lista.length > 0 && !this.plantillaActivaId()) {
+            this.seleccionarPlantilla(lista[0]);
+          }
+        },
+        error: () => this.plantillas.set([]),
+      });
 
     this.buscarDossiers();
-  }
-
-  ngOnDestroy(): void {
-    this.subPlantillas?.unsubscribe();
   }
 
   buscarDossiers(): void {

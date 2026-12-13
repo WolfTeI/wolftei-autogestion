@@ -12,6 +12,8 @@ pub mod desarrollo;
 pub mod desarrollo_sprints;
 /// Comandos IPC de cobranzas, conciliación de pagos y gastos.
 pub mod finanzas;
+/// Comandos IPC de acreditación de órdenes de sueldo y retiros en Tesorería.
+pub mod finanzas_liquidaciones;
 /// Comandos IPC de configuración fiscal confidencial.
 pub mod fiscal;
 /// Comandos IPC del flujo completo entre Ventas, Arquitectura, Cobros, Desarrollo y Soporte.

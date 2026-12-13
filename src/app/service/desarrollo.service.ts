@@ -1,5 +1,5 @@
 import { Injectable, inject, NgZone } from '@angular/core';
-import { BehaviorSubject, Observable, Subscription, from, of } from 'rxjs';
+import { BehaviorSubject, Observable, Subscription, finalize, from, of, shareReplay } from 'rxjs';
 import { AuthService } from './auth.service';
 import { esEntornoTauri, invocarBackend } from '../core/ipc/tauri-ipc.util';
 
@@ -66,14 +66,17 @@ export interface TableroProyectoDto {
 export class DesarrolloService {
   private authService = inject(AuthService);
   private ngZone = inject(NgZone);
+  private tablerosStreams = new Map<string, Observable<TableroProyectoDto>>();
 
-  /** Escucha en vivo Sprints, Backlog y tareas de un proyecto concreto desde Rust. */
+  /** Escucha en vivo Sprints, Backlog y tareas de un proyecto concreto desde Rust compartiendo listener por ID. */
   listenTablerosProyecto(proyectoId: string): Observable<TableroProyectoDto> {
     if (!esEntornoTauri()) {
       return of({ sprints: [], tareas: [], catalogoAreas: [] });
     }
+    const cached = this.tablerosStreams.get(proyectoId);
+    if (cached) return cached;
 
-    return new Observable<TableroProyectoDto>((observer) => {
+    const stream$ = new Observable<TableroProyectoDto>((observer) => {
       let cerrado = false;
       let unlistenTauri: (() => void) | null = null;
       let subSesion: Subscription | undefined;
@@ -115,7 +118,13 @@ export class DesarrolloService {
         subSesion?.unsubscribe();
         if (unlistenTauri) unlistenTauri();
       };
-    });
+    }).pipe(
+      finalize(() => this.tablerosStreams.delete(proyectoId)),
+      shareReplay({ bufferSize: 1, refCount: true })
+    );
+
+    this.tablerosStreams.set(proyectoId, stream$);
+    return stream$;
   }
 
   crearSprint(input: {

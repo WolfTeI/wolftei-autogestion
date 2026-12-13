@@ -167,11 +167,12 @@ pub async fn mutar_servicio_soporte_backend(
         for item in lista.iter_mut() {
             if item.get("id").and_then(|v| v.as_str()) == Some(servicio_id.as_str()) {
                 if let Some(obj) = item.as_object_mut() {
-                    for (k, v) in &patch_obj {
-                        obj.insert(k.clone(), v.clone());
+                    for (k, v) in patch_obj {
+                        obj.insert(k, v);
                     }
                     obj.insert("updatedAt".into(), Value::String(ahora.clone()));
                 }
+                break;
             }
         }
     }

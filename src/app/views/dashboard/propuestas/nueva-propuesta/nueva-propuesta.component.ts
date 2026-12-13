@@ -1,4 +1,5 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, CurrencyPipe } from '@angular/common';
 import { RouterLink, Router, ActivatedRoute } from '@angular/router';
 import {
@@ -24,7 +25,7 @@ import { NuevoClienteDialogComponent } from '../../clientes/nuevo-cliente-dialog
 import { PropuestasService, Propuesta } from '../../../../service/propuestas.service';
 import { ClientesService, Cliente } from '../../../../service/clientes.service';
 import { CurrencyService, DolarCotizacion } from '../../../../service/currency.service';
-import { Observable } from 'rxjs';
+import { merge, Observable } from 'rxjs';
 import { startWith, map } from 'rxjs/operators';
 
 @Component({
@@ -59,6 +60,7 @@ export class NuevaPropuestaComponent implements OnInit {
   private route = inject(ActivatedRoute);
   private snackBar = inject(MatSnackBar);
   private dialog = inject(MatDialog);
+  private destroyRef = inject(DestroyRef);
 
   guardando = false;
   cargandoDatos = false;
@@ -267,13 +269,17 @@ export class NuevaPropuestaComponent implements OnInit {
       this.calcularTotal(); // Recalcular con cotizaciones listas
     });
 
-    // Escuchar cambios en la calculadora, las horas, la moneda y los ítems de infra
-    this.form.get('pricing')?.valueChanges.subscribe(() => this.calcularTotal());
-    this.modulesArray.valueChanges.subscribe(() => this.calcularTotal());
-    this.infrastructureItemsArray.valueChanges.subscribe(() => this.calcularTotal());
-    this.form.get('currency')?.valueChanges.subscribe(() => this.calcularTotal());
-    this.form.get('exchangeRateType')?.valueChanges.subscribe(() => this.calcularTotal());
-    this.form.get('discountPercent')?.valueChanges.subscribe(() => this.calcularTotal());
+    // Escuchar cambios en la calculadora, las horas, la moneda y los ítems de infra en un único merge seguro
+    merge(
+      this.form.get('pricing')!.valueChanges,
+      this.modulesArray.valueChanges,
+      this.infrastructureItemsArray.valueChanges,
+      this.form.get('currency')!.valueChanges,
+      this.form.get('exchangeRateType')!.valueChanges,
+      this.form.get('discountPercent')!.valueChanges
+    )
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.calcularTotal());
 
     // Detectar si estamos en modo edición
     const id = this.route.snapshot.paramMap.get('id');

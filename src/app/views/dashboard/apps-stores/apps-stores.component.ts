@@ -1,4 +1,5 @@
-import { Component, effect, inject, NgZone, OnInit, OnDestroy, signal, computed } from '@angular/core';
+import { Component, DestroyRef, effect, inject, NgZone, OnInit, signal, computed } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, CurrencyPipe } from '@angular/common';
 import { MatCardModule } from '@angular/material/card';
 import { MatButtonModule } from '@angular/material/button';
@@ -8,7 +9,6 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatDialog, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { Subscription } from 'rxjs';
 
 import { AppsStoresService, AppStoreItem, ExtensionBridgeInfo, PlataformaApp, StoreMetadataPayload } from '../../../service/apps-stores.service';
 import { StatusBarService } from '../../../service/status-bar.service';
@@ -39,14 +39,18 @@ import {
   templateUrl: './apps-stores.component.html',
   styleUrl: './apps-stores.component.scss',
 })
-export class AppsStoresComponent implements OnInit, OnDestroy {
+export class AppsStoresComponent implements OnInit {
   private appsStoresService = inject(AppsStoresService);
   private snackBar = inject(MatSnackBar);
   private dialog = inject(MatDialog);
   private ngZone = inject(NgZone);
   private statusBar = inject(StatusBarService);
+  private destroyRef = inject(DestroyRef);
 
   constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.unlistenExtension?.();
+    });
     effect(() => {
       const total = this.apps().length;
       const dl = this.totalDescargas();
@@ -65,7 +69,6 @@ export class AppsStoresComponent implements OnInit, OnDestroy {
     });
   }
 
-  private sub?: Subscription;
   private unlistenExtension?: () => void;
   private dialogAbiertoRef?: MatDialogRef<RegistrarAppDialogComponent>;
   private escuchaActiva = false;
@@ -84,34 +87,38 @@ export class AppsStoresComponent implements OnInit, OnDestroy {
     return this.apps().filter((a) => a.plataforma === f);
   });
 
+  private readonly resumenMetricas = computed(() => {
+    let descargas = 0;
+    let usuariosActivos = 0;
+    let sumRating = 0;
+    let cntRating = 0;
+    let usd = 0;
+    let ars = 0;
+    for (const a of this.apps()) {
+      descargas += Number(a.descargasTotales) || 0;
+      usuariosActivos += Number(a.usuariosActivosMes) || 0;
+      if ((a.calificacionPromedio || 0) > 0) {
+        sumRating += Number(a.calificacionPromedio) || 0;
+        cntRating++;
+      }
+      if (a.monedaIngreso === 'USD') usd += Number(a.ingresoMensualEstimado) || 0;
+      else if (a.monedaIngreso === 'ARS') ars += Number(a.ingresoMensualEstimado) || 0;
+    }
+    return {
+      descargas,
+      usuariosActivos,
+      promedio: cntRating === 0 ? 5.0 : Number((sumRating / cntRating).toFixed(1)),
+      usd,
+      ars,
+    };
+  });
+
   totalApps = computed(() => this.apps().length);
-
-  totalDescargas = computed(() => {
-    return this.apps().reduce((acc, curr) => acc + (Number(curr.descargasTotales) || 0), 0);
-  });
-
-  totalUsuariosActivos = computed(() => {
-    return this.apps().reduce((acc, curr) => acc + (Number(curr.usuariosActivosMes) || 0), 0);
-  });
-
-  calificacionPromedioGlobal = computed(() => {
-    const appsConRating = this.apps().filter((a) => (a.calificacionPromedio || 0) > 0);
-    if (appsConRating.length === 0) return 5.0;
-    const sum = appsConRating.reduce((acc, curr) => acc + (Number(curr.calificacionPromedio) || 0), 0);
-    return Number((sum / appsConRating.length).toFixed(1));
-  });
-
-  ingresosMensualesUSD = computed(() => {
-    return this.apps()
-      .filter((a) => a.monedaIngreso === 'USD')
-      .reduce((acc, curr) => acc + (Number(curr.ingresoMensualEstimado) || 0), 0);
-  });
-
-  ingresosMensualesARS = computed(() => {
-    return this.apps()
-      .filter((a) => a.monedaIngreso === 'ARS')
-      .reduce((acc, curr) => acc + (Number(curr.ingresoMensualEstimado) || 0), 0);
-  });
+  totalDescargas = computed(() => this.resumenMetricas().descargas);
+  totalUsuariosActivos = computed(() => this.resumenMetricas().usuariosActivos);
+  calificacionPromedioGlobal = computed(() => this.resumenMetricas().promedio);
+  ingresosMensualesUSD = computed(() => this.resumenMetricas().usd);
+  ingresosMensualesARS = computed(() => this.resumenMetricas().ars);
 
   ngOnInit(): void {
     this.iniciarEscucha();
@@ -146,11 +153,6 @@ export class AppsStoresComponent implements OnInit, OnDestroy {
     }
   }
 
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
-    this.unlistenExtension?.();
-  }
-
   async iniciarEscuchaExtension(): Promise<void> {
     this.unlistenExtension = await this.appsStoresService.listenExtensionPayload((payload) => {
       this.ngZone.run(() => {
@@ -169,20 +171,23 @@ export class AppsStoresComponent implements OnInit, OnDestroy {
   }
 
   iniciarEscucha(): void {
-    this.sub?.unsubscribe();
+    if (this.escuchaActiva) return;
+    this.escuchaActiva = true;
     this.cargando.set(true);
-    this.sub = this.appsStoresService.listenApps().subscribe({
-      next: (items) => {
-        this.escuchaActiva = true;
-        this.apps.set(items);
-        this.cargando.set(false);
-      },
-      error: (err) => {
-        this.escuchaActiva = false;
-        console.error('Error al escuchar aplicaciones:', err);
-        this.cargando.set(false);
-      },
-    });
+    this.appsStoresService
+      .listenApps()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (items) => {
+          this.apps.set(items);
+          this.cargando.set(false);
+        },
+        error: (err) => {
+          this.escuchaActiva = false;
+          console.error('Error al escuchar aplicaciones:', err);
+          this.cargando.set(false);
+        },
+      });
   }
 
   setFiltro(plataforma: 'todas' | PlataformaApp): void {

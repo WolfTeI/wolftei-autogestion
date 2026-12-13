@@ -173,13 +173,16 @@ export function sanitizarMetricasDetalladas(
       : 'microsoft_store';
 
   const seccionesRaw = Array.isArray(src['seccionesCapturadas']) ? src['seccionesCapturadas'] : [];
-  const seccionesCapturadas = Array.from(
-    new Set(
-      seccionesRaw
-        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
-        .map((s) => s.trim().toLowerCase().slice(0, 40))
-    )
-  ).slice(0, 15);
+  const seccionesSet = new Set<string>();
+  for (const s of seccionesRaw) {
+    if (typeof s !== 'string') continue;
+    const norm = s.trim().toLowerCase().slice(0, 40);
+    if (norm) {
+      seccionesSet.add(norm);
+      if (seccionesSet.size >= 15) break;
+    }
+  }
+  const seccionesCapturadas = Array.from(seccionesSet);
 
   const salida: MetricasDetalladasApp = {
     esquema,

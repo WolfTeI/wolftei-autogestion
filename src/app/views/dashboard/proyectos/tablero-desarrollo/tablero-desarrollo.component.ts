@@ -1,15 +1,16 @@
 import {
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   Input,
   OnChanges,
-  OnDestroy,
   OnInit,
   signal,
   SimpleChanges,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatCardModule } from '@angular/material/card';
@@ -61,7 +62,7 @@ import { formatearFechaLocal } from '../../../../core/agenda/agenda-modelo.util'
   templateUrl: './tablero-desarrollo.component.html',
   styleUrl: './tablero-desarrollo.component.scss',
 })
-export class TableroDesarrolloComponent implements OnInit, OnChanges, OnDestroy {
+export class TableroDesarrolloComponent implements OnInit, OnChanges {
   @Input({ required: true }) proyectoId!: string;
   @Input() proyectoTitulo = '';
   @Input() areaInicial?: AreaDesarrollo;
@@ -70,6 +71,7 @@ export class TableroDesarrolloComponent implements OnInit, OnChanges, OnDestroy 
   private desarrolloService = inject(DesarrolloService);
   private snackBar = inject(MatSnackBar);
   private statusBar = inject(StatusBarService);
+  private destroyRef = inject(DestroyRef);
 
   private subTablero?: Subscription;
 
@@ -192,12 +194,15 @@ export class TableroDesarrolloComponent implements OnInit, OnChanges, OnDestroy 
   private suscribirTablero(): void {
     this.subTablero?.unsubscribe();
     this.cargando.set(true);
-    this.subTablero = this.desarrolloService.listenTablerosProyecto(this.proyectoId).subscribe({
-      next: (dto) => {
-        this.tablero.set(dto);
-        this.cargando.set(false);
-      },
-      error: () => {
+    this.subTablero = this.desarrolloService
+      .listenTablerosProyecto(this.proyectoId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (dto) => {
+          this.tablero.set(dto);
+          this.cargando.set(false);
+        },
+        error: () => {
         this.cargando.set(false);
       },
     });

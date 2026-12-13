@@ -1,4 +1,5 @@
-import { Component, OnInit, OnDestroy, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { MatTableModule } from '@angular/material/table';
 import { MatButtonModule } from '@angular/material/button';
@@ -19,8 +20,8 @@ import { MatDividerModule } from '@angular/material/divider';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
-import { forkJoin, of, Subscription } from 'rxjs';
-import { catchError, map, take } from 'rxjs/operators';
+import { combineLatest, of } from 'rxjs';
+import { catchError, take } from 'rxjs/operators';
 import { generateContractPDF, generateNDAPDF, generateBothLegalPDFs } from '../../../utils/contract-pdf-generator';
 import { generateActaGarantiaPDF } from '../../../utils/acta-garantia-pdf-generator';
 import { BovedaCredencialesDialogComponent } from './boveda-dialog/boveda-dialog.component';
@@ -67,7 +68,7 @@ export const KANBAN_COLUMNS = [
   templateUrl: './proyectos.component.html',
   styleUrls: ['./proyectos.component.scss']
 })
-export class ProyectosComponent implements OnInit, OnDestroy {
+export class ProyectosComponent implements OnInit {
   private proyectosService = inject(ProyectosService);
   private propuestasService = inject(PropuestasService);
   private clientesService = inject(ClientesService);
@@ -75,7 +76,7 @@ export class ProyectosComponent implements OnInit, OnDestroy {
   private router = inject(Router);
   private snackBar = inject(MatSnackBar);
   private dialog = inject(MatDialog);
-  private sub?: Subscription;
+  private destroyRef = inject(DestroyRef);
 
   proyectos = signal<ProyectoView[]>([]);
   clientes = signal<Cliente[]>([]);
@@ -87,7 +88,6 @@ export class ProyectosComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.verificarEntregadosVencidos();
-    this.cargarFiltroClientes();
     this.sincronizarPropuestasAprobadas();
     this.proyectosService.autoHealProyectosConPagos().then(reparados => {
       if (reparados > 0) {
@@ -104,18 +104,14 @@ export class ProyectosComponent implements OnInit, OnDestroy {
     }
   }
 
-  cargarFiltroClientes(): void {
-    this.clientesService.getClientes().subscribe({
-      next: (data) => this.clientes.set(data),
-      error: (e) => console.warn('Error al cargar lista de clientes para filtro:', e),
-    });
-  }
-
   verificarEntregadosVencidos(): void {
     this.proyectosService.verificarYArchivarEntregadosVencidos().then((count) => {
       if (count > 0) {
-        this.snackBar.open(`📦 ${count} proyecto(s) entregados ayer fueron derivados automáticamente al Histórico.`, 'Ver Histórico', { duration: 4500 })
-          .onAction().subscribe(() => this.router.navigate(['/dashboard/historico']));
+        this.snackBar
+          .open(`📦 ${count} proyecto(s) entregados ayer fueron derivados automáticamente al Histórico.`, 'Ver Histórico', { duration: 4500 })
+          .onAction()
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe(() => this.router.navigate(['/dashboard/historico']));
       }
     });
   }
@@ -158,10 +154,6 @@ export class ProyectosComponent implements OnInit, OnDestroy {
     });
   }
 
-  ngOnDestroy(): void {
-    this.sub?.unsubscribe();
-  }
-
   /**
    * Revisa si hay propuestas en estado 'en_desarrollo' o 'aceptado' que aún no tengan
    * su proyecto correspondiente en el Tablero Kanban y las da de alta automáticamente.
@@ -180,54 +172,48 @@ export class ProyectosComponent implements OnInit, OnDestroy {
 
   iniciarEscuchaTiempoReal() {
     this.isLoading.set(true);
-    this.sub = this.proyectosService.listenProyectos().subscribe({
-      next: (proyectosData) => {
-        if (proyectosData.length === 0) {
-          this.proyectos.set([]);
-          this.isLoading.set(false);
-          return;
-        }
-
-        // Mapear IDs de clientes a sus nombres, teléfonos y datos completos
-        const clientRequests = proyectosData.map(p => {
-          const fallbackNombre = (!p.clientName || p.clientName === 'Desconocido') ? 'Cliente' : p.clientName;
-          if (!p.clientId) {
-            return of({
-              ...p,
-              clientName: fallbackNombre,
-              clientPhone: p.clientPhone,
-            } as ProyectoView);
+    combineLatest([
+      this.proyectosService.listenProyectos(),
+      this.clientesService.listenClientes().pipe(catchError(() => of([] as Cliente[]))),
+    ])
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: ([proyectosData, clientesData]) => {
+          this.clientes.set(clientesData);
+          if (proyectosData.length === 0) {
+            this.proyectos.set([]);
+            this.isLoading.set(false);
+            return;
           }
-          return this.clientesService.getCliente(p.clientId).pipe(
-            map(cliente => ({
-              ...p,
-              clientName: cliente.name || fallbackNombre,
-              clientPhone: cliente.phone || p.clientPhone,
-              cliente: cliente
-            }) as ProyectoView),
-            catchError(() => of({
-              ...p,
-              clientName: fallbackNombre,
-              clientPhone: p.clientPhone,
-            } as ProyectoView))
-          );
-        });
 
-        forkJoin(clientRequests).subscribe(results => {
-          this.proyectos.set(results);
+          const clientesMap = new Map<string, Cliente>();
+          for (const c of clientesData) {
+            if (c.id) clientesMap.set(c.id, c);
+          }
+
+          const enriched: ProyectoView[] = proyectosData.map((p) => {
+            const fallbackNombre = !p.clientName || p.clientName === 'Desconocido' ? 'Cliente' : p.clientName;
+            const cli = p.clientId ? clientesMap.get(p.clientId) : undefined;
+            return {
+              ...p,
+              clientName: cli?.name || fallbackNombre,
+              clientPhone: cli?.phone || p.clientPhone,
+              cliente: cli,
+            };
+          });
+
+          this.proyectos.set(enriched);
           this.isLoading.set(false);
-        });
-      },
-      error: (err) => {
-        console.error('Error al escuchar proyectos en tiempo real:', err);
-        this.isLoading.set(false);
-      }
-    });
+        },
+        error: (err) => {
+          console.error('Error al escuchar proyectos en tiempo real:', err);
+          this.isLoading.set(false);
+        },
+      });
   }
 
   cargarProyectos() {
-    this.sub?.unsubscribe();
-    this.iniciarEscuchaTiempoReal();
+    // Stream reactivo compartido ya se actualiza automáticamente vía eventos IPC de Rust.
   }
 
   proyectosPorEstado(estadoId: string): ProyectoView[] {
@@ -281,23 +267,37 @@ export class ProyectosComponent implements OnInit, OnDestroy {
       const clientName = primerP?.clientName || 'Cliente';
       const clientCompany = primerP?.clientCompany;
 
-      // 2. Identificar proyectos madre (no tienen parentProjectId) y versiones hijas
-      const madres = proyectosDelCliente.filter((p) => !p.parentProjectId);
-      const hijas = proyectosDelCliente.filter((p) => !!p.parentProjectId);
+      // 2. Identificar proyectos madre e hijas en una sola pasada O(N)
+      const madres: ProyectoView[] = [];
+      const hijasPorMadre = new Map<string, ProyectoView[]>();
+      const madresIds = new Set<string>();
 
-      const suites: { madre: ProyectoView; versiones: ProyectoView[] }[] = [];
-
-      madres.forEach((madre) => {
-        const versiones = hijas.filter((h) => h.parentProjectId === madre.id);
-        suites.push({ madre, versiones });
-      });
-
-      // Si alguna hija no encontró madre (hija huérfana)
-      hijas.forEach((hija) => {
-        if (!suites.some((s) => s.versiones.some((v) => v.id === hija.id))) {
-          suites.push({ madre: hija, versiones: [] });
+      for (const p of proyectosDelCliente) {
+        if (!p.parentProjectId) {
+          madres.push(p);
+          if (p.id) madresIds.add(p.id);
+        } else {
+          let grp = hijasPorMadre.get(p.parentProjectId);
+          if (!grp) {
+            grp = [];
+            hijasPorMadre.set(p.parentProjectId, grp);
+          }
+          grp.push(p);
         }
-      });
+      }
+
+      const suites: { madre: ProyectoView; versiones: ProyectoView[] }[] = madres.map((madre) => ({
+        madre,
+        versiones: madre.id ? hijasPorMadre.get(madre.id) || [] : [],
+      }));
+
+      for (const [parentId, hijas] of hijasPorMadre) {
+        if (!madresIds.has(parentId)) {
+          for (const hija of hijas) {
+            suites.push({ madre: hija, versiones: [] });
+          }
+        }
+      }
 
       resultado.push({
         clientId: cid,
@@ -334,8 +334,11 @@ export class ProyectosComponent implements OnInit, OnDestroy {
 
     this.proyectosService.archivarProyecto(proyecto.id).subscribe({
       next: () => {
-        this.snackBar.open(`📦 Proyecto archivado en el Histórico de WolfTeI.`, 'Ver Histórico', { duration: 4000 })
-          .onAction().subscribe(() => this.router.navigate(['/dashboard/historico']));
+        this.snackBar
+          .open(`📦 Proyecto archivado en el Histórico de WolfTeI.`, 'Ver Histórico', { duration: 4000 })
+          .onAction()
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe(() => this.router.navigate(['/dashboard/historico']));
       },
       error: (err) => {
         console.error(err);

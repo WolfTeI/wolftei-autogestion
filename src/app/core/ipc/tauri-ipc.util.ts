@@ -1,6 +1,6 @@
 import { NgZone } from '@angular/core';
 import { BehaviorSubject, Observable, Subscription, of } from 'rxjs';
-import { filter } from 'rxjs/operators';
+import { filter, shareReplay } from 'rxjs/operators';
 
 /** Indica si la aplicación se está ejecutando dentro del contenedor nativo Tauri v2. */
 export function esEntornoTauri(): boolean {
@@ -105,5 +105,5 @@ export function crearStreamDesdeBackend<T>(params: {
       if (pollTimer) clearInterval(pollTimer);
       if (unlistenTauri) unlistenTauri();
     };
-  });
+  }).pipe(shareReplay({ bufferSize: 1, refCount: true }));
 }

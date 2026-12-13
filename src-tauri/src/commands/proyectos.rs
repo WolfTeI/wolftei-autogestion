@@ -3,7 +3,8 @@ use crate::core::fecha_util::ahora_iso_utc;
 use crate::core::politica_acceso::tiene_permiso;
 use crate::core::proyectos_core::preparar_nuevo_proyecto;
 use crate::database::firestore_rest::{
-    actualizar_campos, crear_documento, eliminar_documento, listar_coleccion, obtener_documento,
+    actualizar_campos, consultar_igualdad, crear_documento, eliminar_documento, listar_coleccion,
+    obtener_documento,
 };
 use crate::models::proyectos::CrearEvolucionInput;
 use serde_json::{json, Value};
@@ -43,11 +44,7 @@ pub async fn listar_proyectos_cliente_backend(
         return Err("No tenés permiso para consultar proyectos del cliente.".to_string());
     }
 
-    let items = listar_coleccion(&ctx.project_id, &ctx.id_token, "projects").await?;
-    Ok(items
-        .into_iter()
-        .filter(|p| p.get("clientId").and_then(|v| v.as_str()) == Some(client_id.as_str()))
-        .collect())
+    consultar_igualdad(&ctx.project_id, &ctx.id_token, "projects", "clientId", &client_id).await
 }
 
 /// Obtiene un proyecto individual por ID.

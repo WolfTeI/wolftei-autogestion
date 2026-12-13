@@ -1,4 +1,5 @@
-import { Component, inject, OnInit } from '@angular/core';
+import { Component, DestroyRef, inject, OnInit } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MAT_DIALOG_DATA, MatDialogRef, MatDialogModule } from '@angular/material/dialog';
@@ -10,6 +11,8 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { PagosService, Pago } from '../../../../../service/pagos.service';
+import { CurrencyService, DolarCotizacion } from '../../../../../service/currency.service';
+import { convertirAMonedaContrato } from '../../../../../core/finanzas/balance-mensual.util';
 import { obtenerFirmaActiva } from '../../../../../utils/firma-oficial';
 
 export interface RegistrarPagoDialogData {
@@ -41,17 +44,21 @@ export interface RegistrarPagoDialogData {
 export class RegistrarPagoDialogComponent implements OnInit {
   private fb = inject(FormBuilder);
   private pagosService = inject(PagosService);
+  private currencyService = inject(CurrencyService);
   private dialogRef = inject(MatDialogRef<RegistrarPagoDialogComponent>);
   public data: RegistrarPagoDialogData = inject(MAT_DIALOG_DATA);
   private snackBar = inject(MatSnackBar);
+  private destroyRef = inject(DestroyRef);
 
   guardando = false;
+  cotizaciones: DolarCotizacion[] = [];
 
   form: FormGroup = this.fb.group({
     amount: [0, [Validators.required, Validators.min(1)]],
     currency: ['USD', Validators.required],
     concept: ['anticipo', Validators.required],
     paymentMethod: ['transferencia', Validators.required],
+    fechaCobro: [new Date().toISOString().slice(0, 10), Validators.required],
     exchangeRate: [1, [Validators.required, Validators.min(1)]],
     receiptNumber: [''],
     notes: ['']
@@ -66,6 +73,31 @@ export class RegistrarPagoDialogComponent implements OnInit {
       amount: defaultAmount,
       currency: this.data.currency || 'USD',
       concept: this.data.saldoPendiente === this.data.totalAmount ? 'anticipo' : 'saldo'
+    });
+
+    this.currencyService.getExchangeRates().subscribe((rates) => {
+      this.cotizaciones = rates.filter((r) => ['oficial', 'mep', 'blue', 'cripto'].includes(r.casa));
+    });
+
+    this.form
+      .get('currency')
+      ?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((monedaPago) => {
+      const contratoMon = this.data.currency || 'USD';
+      const tcActual = Number(this.form.get('exchangeRate')?.value) || 1;
+      if (monedaPago !== contratoMon && tcActual <= 1) {
+        const ref =
+          this.cotizaciones.find((r) => r.casa === 'blue') ||
+          this.cotizaciones.find((r) => r.casa === 'mep') ||
+          this.cotizaciones[0];
+        const tcSugerido = ref?.venta || 1250;
+        this.form.patchValue({ exchangeRate: tcSugerido }, { emitEvent: false });
+        if (this.data.saldoPendiente > 0 && monedaPago === 'ARS') {
+          this.form.patchValue({ amount: Math.round(this.data.saldoPendiente * tcSugerido) }, { emitEvent: false });
+        }
+      } else if (monedaPago === contratoMon) {
+        this.form.patchValue({ exchangeRate: 1 }, { emitEvent: false });
+      }
     });
   }
 
@@ -83,9 +115,11 @@ export class RegistrarPagoDialogComponent implements OnInit {
       clientId: this.data.clientId,
       amount: Number(formVal.amount),
       currency: formVal.currency,
+      contractCurrency: this.data.currency || 'USD',
       exchangeRate: Number(formVal.exchangeRate) || 1,
       concept: formVal.concept,
       paymentMethod: formVal.paymentMethod,
+      fechaCobro: formVal.fechaCobro || undefined,
       receiptNumber: formVal.receiptNumber?.trim() || undefined,
       notes: formVal.notes?.trim() || undefined
     };
@@ -112,17 +146,56 @@ export class RegistrarPagoDialogComponent implements OnInit {
     return Number(this.form.get('amount')?.value) || 0;
   }
 
+  get currentCurrency(): 'ARS' | 'USD' {
+    return (this.form.get('currency')?.value as 'ARS' | 'USD') || 'USD';
+  }
+
+  get currentExchangeRate(): number {
+    return Number(this.form.get('exchangeRate')?.value) || 1;
+  }
+
+  get esMonedaDistinta(): boolean {
+    return this.currentCurrency !== (this.data.currency || 'USD');
+  }
+
+  get montoEquivalenteEnContrato(): number {
+    return convertirAMonedaContrato(
+      this.currentAmount,
+      this.currentCurrency,
+      this.data.currency || 'USD',
+      this.currentExchangeRate
+    );
+  }
+
   get porcentajeCalculado(): number {
     if (!this.data.totalAmount || this.data.totalAmount <= 0) return 0;
-    return Math.round((this.currentAmount / this.data.totalAmount) * 100);
+    return Math.round((this.montoEquivalenteEnContrato / this.data.totalAmount) * 100);
   }
 
   get saldoRestanteCalculado(): number {
-    return Math.max(0, this.data.saldoPendiente - this.currentAmount);
+    return Math.max(0, Math.round((this.data.saldoPendiente - this.montoEquivalenteEnContrato) * 100) / 100);
+  }
+
+  aplicarCotizacionRapida(venta: number): void {
+    this.form.patchValue({ exchangeRate: venta });
+    if (this.esMonedaDistinta && this.data.saldoPendiente > 0) {
+      const montoCalc =
+        this.currentCurrency === 'ARS'
+          ? Math.round(this.data.saldoPendiente * venta)
+          : Math.round((this.data.saldoPendiente / venta) * 100) / 100;
+      this.form.patchValue({ amount: montoCalc });
+    }
   }
 
   setPorcentaje(pct: number): void {
-    const calculated = Math.round(this.data.totalAmount * (pct / 100));
+    const baseContrato = this.data.totalAmount * (pct / 100);
+    const tc = this.currentExchangeRate > 1 ? this.currentExchangeRate : 1;
+    const calculated =
+      this.esMonedaDistinta && this.currentCurrency === 'ARS'
+        ? Math.round(baseContrato * tc)
+        : this.esMonedaDistinta && this.currentCurrency === 'USD'
+          ? Math.round((baseContrato / tc) * 100) / 100
+          : Math.round(baseContrato);
     this.form.patchValue({
       amount: calculated,
       concept: pct === 50 ? 'anticipo' : pct === 100 ? 'total' : 'cuota'
@@ -130,8 +203,15 @@ export class RegistrarPagoDialogComponent implements OnInit {
   }
 
   setSaldoRestante(): void {
+    const tc = this.currentExchangeRate > 1 ? this.currentExchangeRate : 1;
+    const calculated =
+      this.esMonedaDistinta && this.currentCurrency === 'ARS'
+        ? Math.round(this.data.saldoPendiente * tc)
+        : this.esMonedaDistinta && this.currentCurrency === 'USD'
+          ? Math.round((this.data.saldoPendiente / tc) * 100) / 100
+          : this.data.saldoPendiente;
     this.form.patchValue({
-      amount: this.data.saldoPendiente,
+      amount: calculated,
       concept: 'saldo'
     });
   }

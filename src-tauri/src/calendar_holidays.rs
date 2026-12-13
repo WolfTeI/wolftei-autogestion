@@ -51,52 +51,56 @@ async fn consultar_json_feriados(url_str: &str) -> Result<Value, String> {
 
 /// Normaliza la respuesta de `api.argentinadatos.com/v1/feriados/{anio}`.
 fn parsear_argentina_datos(val: Value) -> Vec<FeriadoExternoDto> {
-    let mut salida = Vec::new();
     let Some(arr) = val.as_array() else {
-        return salida;
+        return Vec::new();
     };
-
-    for item in arr.iter().take(60) {
-        let fecha = item.get("fecha").and_then(|v| v.as_str()).unwrap_or("").trim();
-        let nombre = item.get("nombre").and_then(|v| v.as_str()).unwrap_or("").trim();
-        let tipo = item.get("tipo").and_then(|v| v.as_str()).unwrap_or("inamovible").trim();
-
-        if fecha.len() == 10 && !nombre.is_empty() {
-            salida.push(FeriadoExternoDto {
+    arr.iter()
+        .take(60)
+        .filter_map(|item| {
+            let fecha = item.get("fecha").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let nombre = item.get("nombre").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if fecha.len() != 10 || nombre.is_empty() {
+                return None;
+            }
+            let tipo = item
+                .get("tipo")
+                .and_then(|v| v.as_str())
+                .unwrap_or("inamovible")
+                .trim();
+            Some(FeriadoExternoDto {
                 fecha: fecha.to_string(),
                 nombre: nombre.chars().take(120).collect(),
                 tipo: tipo.chars().take(30).collect(),
-            });
-        }
-    }
-    salida
+            })
+        })
+        .collect()
 }
 
 /// Normaliza la respuesta de respaldo `date.nager.at/api/v3/PublicHolidays/{anio}/AR`.
 fn parsear_nager_date(val: Value) -> Vec<FeriadoExternoDto> {
-    let mut salida = Vec::new();
     let Some(arr) = val.as_array() else {
-        return salida;
+        return Vec::new();
     };
-
-    for item in arr.iter().take(60) {
-        let fecha = item.get("date").and_then(|v| v.as_str()).unwrap_or("").trim();
-        let nombre = item
-            .get("localName")
-            .or_else(|| item.get("name"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
-
-        if fecha.len() == 10 && !nombre.is_empty() {
-            salida.push(FeriadoExternoDto {
+    arr.iter()
+        .take(60)
+        .filter_map(|item| {
+            let fecha = item.get("date").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let nombre = item
+                .get("localName")
+                .or_else(|| item.get("name"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            if fecha.len() != 10 || nombre.is_empty() {
+                return None;
+            }
+            Some(FeriadoExternoDto {
                 fecha: fecha.to_string(),
                 nombre: nombre.chars().take(120).collect(),
                 tipo: "oficial".to_string(),
-            });
-        }
-    }
-    salida
+            })
+        })
+        .collect()
 }
 
 /// Obtiene los feriados nacionales de Argentina (incluyendo puente/turísticos decretados) para un año válido.
