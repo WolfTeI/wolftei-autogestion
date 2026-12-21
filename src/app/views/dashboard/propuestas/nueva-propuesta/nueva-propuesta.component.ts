@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnInit, inject } from '@angular/core';
+import { Component, DestroyRef, NgZone, OnInit, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule, CurrencyPipe } from '@angular/common';
 import { RouterLink, Router, ActivatedRoute } from '@angular/router';
@@ -61,6 +61,7 @@ export class NuevaPropuestaComponent implements OnInit {
   private snackBar = inject(MatSnackBar);
   private dialog = inject(MatDialog);
   private destroyRef = inject(DestroyRef);
+  private ngZone = inject(NgZone);
 
   guardando = false;
   cargandoDatos = false;
@@ -636,45 +637,67 @@ export class NuevaPropuestaComponent implements OnInit {
       // Modo Edición: Actualizar propuesta existente
       this.propuestasService.actualizar(this.propuestaId, payload).subscribe({
         next: () => {
-          this.guardando = false;
-          const ref = this.snackBar.open(
-            '✅ Presupuesto actualizado correctamente.',
-            'Ver detalle',
-            { duration: 5000 }
-          );
-          ref.onAction().subscribe(() => {
+          this.ngZone.run(() => {
+            this.guardando = false;
+            const ref = this.snackBar.open(
+              '✅ Presupuesto actualizado correctamente.',
+              'Ver detalle',
+              { duration: 5000 }
+            );
+            ref
+              .onAction()
+              .pipe(takeUntilDestroyed(this.destroyRef))
+              .subscribe(() => {
+                this.router.navigate(['/dashboard/propuestas', this.propuestaId]);
+              });
             this.router.navigate(['/dashboard/propuestas', this.propuestaId]);
           });
-          this.router.navigate(['/dashboard/propuestas', this.propuestaId]);
         },
         error: (err) => {
-          this.guardando = false;
-          console.error('Error al actualizar propuesta:', err);
-          this.snackBar.open('Error al actualizar la propuesta. Revisá la conexión.', 'Cerrar', { duration: 4000 });
+          this.ngZone.run(() => {
+            this.guardando = false;
+            console.error('Error al actualizar propuesta:', err);
+            const msg =
+              typeof err === 'string'
+                ? err
+                : err?.message || 'Error al actualizar la propuesta. Revisá la conexión.';
+            this.snackBar.open(msg, 'Cerrar', { duration: 5500 });
+          });
         }
       });
     } else {
       // Modo Creación: Registrar nueva propuesta
       this.propuestasService.crear(payload).subscribe({
         next: (resp) => {
-          this.guardando = false;
-          const ref = this.snackBar.open(
-            `✅ Propuesta creada. Token: ${resp.token}`,
-            'Ver detalle',
-            { duration: 6000 }
-          );
-          ref.onAction().subscribe(() => {
+          this.ngZone.run(() => {
+            this.guardando = false;
+            const ref = this.snackBar.open(
+              `✅ Propuesta creada. Token: ${resp.token}`,
+              'Ver detalle',
+              { duration: 6000 }
+            );
+            ref
+              .onAction()
+              .pipe(takeUntilDestroyed(this.destroyRef))
+              .subscribe(() => {
+                this.router.navigate(['/dashboard/propuestas', resp.id]);
+              });
+            // Copiar link automáticamente al portapapeles
+            const url = `https://wolftei.com.ar/propuesta/${resp.token}`;
+            navigator.clipboard.writeText(url).catch(() => {});
             this.router.navigate(['/dashboard/propuestas', resp.id]);
           });
-          // Copiar link automáticamente al portapapeles
-          const url = `https://wolftei.com.ar/propuesta/${resp.token}`;
-          navigator.clipboard.writeText(url).catch(() => {});
-          this.router.navigate(['/dashboard/propuestas', resp.id]);
         },
         error: (err) => {
-          this.guardando = false;
-          console.error('Error al crear propuesta:', err);
-          this.snackBar.open('Error al crear la propuesta. Revisá la conexión.', 'Cerrar', { duration: 4000 });
+          this.ngZone.run(() => {
+            this.guardando = false;
+            console.error('Error al crear propuesta:', err);
+            const msg =
+              typeof err === 'string'
+                ? err
+                : err?.message || 'Error al crear la propuesta. Revisá la conexión.';
+            this.snackBar.open(msg, 'Cerrar', { duration: 5500 });
+          });
         },
       });
     }

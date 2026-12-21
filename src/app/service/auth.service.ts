@@ -1,4 +1,4 @@
-import { Injectable, inject, signal, computed } from '@angular/core';
+import { Injectable, inject, signal, computed, DestroyRef } from '@angular/core';
 import { BehaviorSubject, Observable, from } from 'rxjs';
 import {
   signInWithEmailAndPassword,
@@ -52,10 +52,17 @@ export interface AuthResponse {
 })
 export class AuthService {
   private firebaseService = inject(FirebaseService);
+  private destroyRef = inject(DestroyRef);
 
   private readonly USER_KEY = 'wolftei_user';
   private readonly TOKEN_KEY = 'wolftei_token';
-  private readonly USERS_COLLECTION = 'usuarios';
+  private readonly INTERVALO_RENOVACION_MS = 45 * 60 * 1000;
+  private readonly UMBRAL_DESPERTAR_MS = 40 * 60 * 1000;
+
+  private ultimaSyncTokenMs = 0;
+  private renovacionEnCurso: Promise<void> | null = null;
+  private timerRenovacion?: ReturnType<typeof setInterval>;
+  private timerReintento?: ReturnType<typeof setTimeout>;
 
   /** Signal reactivo con el usuario actual */
   public currentUser = signal<User | null>(this.getStoredUser());
@@ -94,18 +101,105 @@ export class AuthService {
               return;
             }
             this.setSession(ficha, token);
+            this.ultimaSyncTokenMs = Date.now();
             this.sesionBackendLista$.next(true);
           } catch (err) {
             console.warn('Error sincronizando sesión con backend:', err);
+            this.programarReintentoRenovacion();
           }
         } else {
           this.sesionBackendLista$.next(false);
+          this.ultimaSyncTokenMs = 0;
           if (!this.getStoredUser()) {
             this.clearSession();
           }
         }
       });
+
+      this.iniciarRenovacionAutomatica();
     }
+  }
+
+  /**
+   * Mantiene vigente el JWT de Firebase en el backend Rust para sesiones continuas
+   * (ej. inicio automático con Windows y minimizado en bandeja), renovando cada 45 min
+   * y al volver de suspensión o recuperar conectividad.
+   */
+  private iniciarRenovacionAutomatica(): void {
+    this.timerRenovacion = setInterval(() => {
+      void this.renovarCredencialesBackend(true);
+    }, this.INTERVALO_RENOVACION_MS);
+
+    const alDespertar = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (Date.now() - this.ultimaSyncTokenMs >= this.UMBRAL_DESPERTAR_MS) {
+        void this.renovarCredencialesBackend(true);
+      }
+    };
+
+    const alVolverRed = () => {
+      if (Date.now() - this.ultimaSyncTokenMs >= this.UMBRAL_DESPERTAR_MS) {
+        void this.renovarCredencialesBackend(true);
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', alDespertar);
+      window.addEventListener('online', alVolverRed);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', alDespertar);
+    }
+
+    this.destroyRef.onDestroy(() => {
+      if (this.timerRenovacion) clearInterval(this.timerRenovacion);
+      if (this.timerReintento) clearTimeout(this.timerReintento);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', alDespertar);
+        window.removeEventListener('online', alVolverRed);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', alDespertar);
+      }
+    });
+  }
+
+  private programarReintentoRenovacion(): void {
+    if (this.timerReintento || !this.firebaseService.auth?.currentUser) return;
+    this.timerReintento = setTimeout(() => {
+      this.timerReintento = undefined;
+      void this.renovarCredencialesBackend(true);
+    }, 30_000);
+  }
+
+  /** Fuerza la rotación silenciosa del ID Token con el refreshToken persistido de Firebase. */
+  async renovarCredencialesBackend(forzarRefresh = false): Promise<void> {
+    const fbUser = this.firebaseService.auth?.currentUser;
+    if (!fbUser) return;
+    if (this.renovacionEnCurso) return this.renovacionEnCurso;
+
+    this.renovacionEnCurso = (async () => {
+      try {
+        const token = await fbUser.getIdToken(forzarRefresh);
+        const ficha = await this.sincronizarConBackendOStore(fbUser, token);
+        if (!ficha || !ficha.activo) {
+          await this.logout();
+          return;
+        }
+        this.setSession(ficha, token);
+        this.ultimaSyncTokenMs = Date.now();
+        if (!this.sesionBackendLista$.value) {
+          this.sesionBackendLista$.next(true);
+        }
+      } catch (err) {
+        console.warn('No se pudo renovar el token automáticamente; se reintentará:', err);
+        this.programarReintentoRenovacion();
+      } finally {
+        this.renovacionEnCurso = null;
+      }
+    })();
+
+    return this.renovacionEnCurso;
   }
 
   private async sincronizarConBackendOStore(
@@ -195,6 +289,7 @@ export class AuthService {
       }
 
       this.setSession(user, token);
+      this.ultimaSyncTokenMs = Date.now();
       this.sesionBackendLista$.next(true);
 
       return {
@@ -271,6 +366,11 @@ export class AuthService {
     } catch (e) {
       console.warn('Error cerrando sesión en Firebase:', e);
     } finally {
+      if (this.timerReintento) {
+        clearTimeout(this.timerReintento);
+        this.timerReintento = undefined;
+      }
+      this.ultimaSyncTokenMs = 0;
       this.permisosBackend.set(null);
       this.sesionBackendLista$.next(false);
       this.clearSession();
